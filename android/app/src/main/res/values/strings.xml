@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_label">Sherr voice control</string>
+    <string name="a11y_desc">Lets you control your phone by voice: tap the Sherr bubble and say \"open YouTube\", \"scroll down\", \"click Subscribe\", \"go back\" or \"pause\". Sherr I reads what is on screen only when you speak a command, to find the right button, and never stores or shares it.</string>
+</resources>

@@ -1,0 +1,65 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Build APK
+        working-directory: android
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Publish to GitHub Releases
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk SherrI.apk
+          gh release delete android-latest -y --cleanup-tag || true
+          gh release create android-latest SherrI.apk \
+            --title "Sherr I for Android (preview ${{ github.run_number }})" \
+            --notes "Voice control preview. Install the APK, open Sherr I, allow the mic and turn on Sherr voice control." \
+            --prerelease
+
+      # Leaves a short build report on the ci-status branch so changes can be checked without the Actions UI.
+      - name: Report
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p /tmp/report && cd /tmp/report
+          git init -q && git checkout -q -b ci-status
+          LOG="$GITHUB_WORKSPACE/android/build.log"
+          echo "run ${{ github.run_number }} | ${{ github.sha }} | ${{ job.status }}" > status.txt
+          if [ -f "$LOG" ]; then
+            grep -nE "^e: |error:|What went wrong|FAILURE|BUILD (SUCCESSFUL|FAILED)|Could not" -A4 "$LOG" | head -200 > android.txt || true
+            echo "----- tail -----" >> android.txt
+            tail -80 "$LOG" >> android.txt
+          fi
+          git add -A
+          git -c user.name="sherr-ci" -c user.email="ci@users.noreply.github.com" commit -qm "android build ${{ github.run_number }}: ${{ job.status }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-status
