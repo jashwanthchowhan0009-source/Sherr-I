@@ -36,12 +36,13 @@ class SherrService : AccessibilityService() {
     private val pool = Executors.newSingleThreadExecutor()
     private lateinit var bubble: Bubble
     private var listener: Listener? = null
+    private var conversation: Conversation? = null
 
     override fun onServiceConnected() {
         running = true
-        bubble = Bubble(this) { onBubbleTap() }
+        bubble = Bubble(this, onTap = { onBubbleTap() }, onDoubleTap = { onBubbleDoubleTap() })
         bubble.show()
-        bubble.say("Tap me and say: open YouTube", 4000)
+        bubble.say("Tap: one command. Double-tap: let's talk", 4500)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -50,17 +51,30 @@ class SherrService : AccessibilityService() {
     override fun onDestroy() {
         running = false
         listener?.destroy()
+        conversation?.destroy()
         if (::bubble.isInitialized) bubble.hide()
         pool.shutdownNow()
         super.onDestroy()
     }
 
+    private fun micOk(): Boolean {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
+        bubble.say("Allow the mic in Sherr I first")
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return false
+    }
+
+    /** Double-tap: hands-free conversation until you say "bas" or tap once. */
+    private fun onBubbleDoubleTap() {
+        if (!micOk()) return
+        listener?.takeIf { it.active }?.stop()
+        val c = conversation ?: Conversation(this, bubble).also { conversation = it }
+        if (c.on) c.end() else c.start()
+    }
+
     private fun onBubbleTap() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            bubble.say("Allow the mic in Sherr I first")
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return
-        }
+        conversation?.takeIf { it.on }?.let { it.end(); return }
+        if (!micOk()) return
         val current = listener
         if (current?.active == true) { current.stop(); return }
         val l = current ?: Listener(
@@ -78,7 +92,7 @@ class SherrService : AccessibilityService() {
         bubble.say("“$heard”")
         val local = Intents.parse(heard)
         if (local != null) {
-            main.postDelayed({ bubble.say(run(local)) }, 150)
+            main.postDelayed({ bubble.say(runCommand(local)) }, 150)
             return
         }
         // Not a stock command: ask Sherr I's brain, showing it the buttons on screen.
@@ -91,14 +105,14 @@ class SherrService : AccessibilityService() {
                     when {
                         cmd == null -> "Couldn't reach Sherr I. Try: scroll, back, open YouTube"
                         cmd.action == "none" -> cmd.query.ifBlank { "Not sure what to do there" }
-                        else -> run(cmd)
+                        else -> runCommand(cmd)
                     },
                 )
             }
         }
     }
 
-    private fun run(c: Cmd): String = when (c.action) {
+    fun runCommand(c: Cmd): String = when (c.action) {
         "open" -> if (openApp(c.target)) "Opening ${c.target}" else "Couldn't find ${c.target}"
         "search" -> { search(c.app, c.query); "Searching ${c.query}" }
         "click" -> when {

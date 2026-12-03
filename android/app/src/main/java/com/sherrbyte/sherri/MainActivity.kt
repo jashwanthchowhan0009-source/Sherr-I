@@ -12,6 +12,9 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
+import android.text.Editable
+import android.text.TextWatcher
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -47,7 +50,26 @@ class MainActivity : Activity() {
         col.addView(text("Talk to your phone. It does it.", 26f, ink, bold = true).apply { setPadding(0, px(6), 0, px(8)) })
         col.addView(text("Tap the Sherr bubble on any screen and say what you want: open an app, scroll, tap a button, go back, pause a video.", 16f, ink2))
 
-        col.addView(gap(28))
+        col.addView(gap(24))
+        col.addView(text("What should Sherr call you?", 13f, ink2, bold = true))
+        val store = Store(this)
+        col.addView(EditText(this).apply {
+            setText(store.name)
+            hint = "Your name"
+            textSize = 17f
+            setTextColor(ink)
+            setSingleLine()
+            setPadding(px(16), px(12), px(16), px(12))
+            background = GradientDrawable().apply { cornerRadius = px(14).toFloat(); setColor(soft) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) }
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(e: Editable?) { store.name = e?.toString().orEmpty() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        })
+
+        col.addView(gap(24))
         col.addView(text("1  Microphone", 13f, ink2, bold = true))
         micNote = text("", 15f, ink)
         col.addView(micNote)
@@ -63,6 +85,9 @@ class MainActivity : Activity() {
         col.addView(text("In the list, open \"Sherr voice control\" and switch it on.", 13f, ink2))
 
         col.addView(gap(28))
+        col.addView(card("Two ways to talk",
+            "Tap once: one command, like “scroll down”.\nDouble-tap: a real conversation. Sherr answers out loud and keeps listening. Say “bas” or tap once to stop."))
+        col.addView(gap(16))
         col.addView(card("Try saying",
             "“Open YouTube”\n“Search arijit songs on YouTube”\n“Pehla video kholo”\n“Pause”  ·  “Chalao”  ·  “Next”\n“Scroll down”  ·  “Back”\n“Awaaz badhao”\n“Click Subscribe”"))
 

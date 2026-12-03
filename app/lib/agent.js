@@ -257,7 +257,10 @@ export async function respond(input, ctx = {}) {
   const memory = (Array.isArray(input.memory) ? input.memory : [])
     .filter((m) => typeof m === "string" && m.trim()).slice(-60).map((m) => m.slice(0, 160));
   const learn = input.learn !== false;
-  const messages = [{ role: "system", content: systemPrompt(input.profile || {}, memory, learn) }, ...history];
+  const voice = input.mode === "voice"
+    ? "\n\nVoice mode: your reply is spoken aloud and they answer by voice. Reply in 1-2 short spoken sentences, no emojis, no lists, no links or symbols. If you prepared a message or call, say it's open for them to tap. End with a question only when you need an answer."
+    : "";
+  const messages = [{ role: "system", content: systemPrompt(input.profile || {}, memory, learn) + voice }, ...history];
   const tools = [...toolsFor(input.powers), ...(learn ? MEMORY_TOOLS : [])];
   const actions = [];
   const tctx = { contacts: (input.contacts || []).slice(0, 200), gatewayToken: ctx.gatewayToken, fetchImpl: ctx.fetchImpl || fetch };

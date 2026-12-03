@@ -17,7 +17,11 @@ import android.widget.TextView
 import kotlin.math.abs
 
 /** The floating "Sherr" button that sits over every app. Tap to talk, drag to move. */
-class Bubble(private val service: AccessibilityService, private val onTap: () -> Unit) {
+class Bubble(
+    private val service: AccessibilityService,
+    private val onTap: () -> Unit,
+    private val onDoubleTap: () -> Unit,
+) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private val dp = service.resources.displayMetrics.density
     private val main = Handler(Looper.getMainLooper())
@@ -71,6 +75,9 @@ class Bubble(private val service: AccessibilityService, private val onTap: () ->
     }
     private var shown = false
     private val hidePill = Runnable { pill.visibility = View.GONE }
+    private var talking = false
+    private var lastTap = 0L
+    private val singleTap = Runnable { onTap() }
 
     @SuppressLint("ClickableViewAccessibility")
     fun show() {
@@ -97,7 +104,15 @@ class Bubble(private val service: AccessibilityService, private val onTap: () ->
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) { button.performClick(); onTap() }
+                    if (!moved) {
+                        button.performClick()
+                        val now = System.currentTimeMillis()
+                        if (now - lastTap < 320) {
+                            main.removeCallbacks(singleTap); lastTap = 0L; onDoubleTap()
+                        } else {
+                            lastTap = now; main.postDelayed(singleTap, 320)
+                        }
+                    }
                     true
                 }
                 else -> false
@@ -112,11 +127,31 @@ class Bubble(private val service: AccessibilityService, private val onTap: () ->
         shown = false
     }
 
+    /** Idle: black. Listening: orange. Talking mode: orange ring stays on so you know Sherr is in the chat. */
+    private fun paint(fill: Int, ring: Int, textColor: Int, label: String = "S") {
+        circle.setColor(fill)
+        circle.setStroke((if (talking) 3 else 2).times(dp).toInt(), ring)
+        button.setTextColor(textColor)
+        button.text = label
+    }
+
     fun setListening(on: Boolean) = main.post {
-        circle.setColor(if (on) accent else ink)
-        circle.setStroke((2 * dp).toInt(), if (on) accent else white)
-        button.setTextColor(if (on) ink else white)
-        if (on) say("Listening…", 8000)
+        if (on) { paint(accent, accent, ink); say("Listening…", 8000) }
+        else paint(ink, if (talking) accent else white, white)
+    }
+
+    fun setTalking(on: Boolean) = main.post {
+        talking = on
+        paint(ink, if (on) accent else white, white)
+    }
+
+    fun setThinking(on: Boolean) = main.post {
+        paint(ink, if (talking) accent else white, white, if (on) "…" else "S")
+        if (on) say("Thinking…", 15000)
+    }
+
+    fun setSpeaking(on: Boolean) = main.post {
+        paint(ink, if (talking) accent else white, if (on) accent else white)
     }
 
     fun say(message: String, ms: Long = 2800) = main.post {
