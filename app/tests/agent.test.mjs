@@ -60,7 +60,7 @@ test("agent loop: tool call -> action card -> reply", async () => {
     { gatewayToken: "test", fetchImpl },
   );
   assert.equal(out.reply, "Trains ready, neeche dekho 👇");
-  assert.equal(out.actions[0].type, "links");
+  assert.equal(out.actions[0].type, "trip");
   assert.equal(calls.length, 2);
   assert.equal(calls[1].messages.at(-1).role, "tool");
   assert.equal(calls[0].tools.length >= ALL_POWERS.length, true);

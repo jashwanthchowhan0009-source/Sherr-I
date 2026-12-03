@@ -46,6 +46,10 @@
       <img src="/img/tiger.png" alt="" class="logo">
       <span class="brand-name">Sherr I</span>
     </button>
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button role="tab" data-tab="chat" aria-selected="true">Chat</button>
+      <button role="tab" data-tab="plans" aria-selected="false">Plans<span class="count" id="plansCount"></span></button>
+    </nav>
     <button class="text-btn" id="powersBtn" aria-haspopup="dialog">Powers · <span id="powerCount">0</span></button>
   </header>
 
@@ -57,6 +61,7 @@
     </section>
   </main>
 
+  <section class="plans" id="plans" hidden aria-label="Plans"></section>
   <form class="composer" id="composer" autocomplete="off">
     <button type="button" class="icon-btn" id="micBtn" aria-label="Speak">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>

@@ -63,6 +63,7 @@ let memory = store.get("memory", []); // [{ id, text, at }] what Sherr I knows a
 let learn = store.get("learn", true);
 let history = store.get("history", []); // [{role, content, actions?}]
 let reminders = store.get("reminders", []);
+let trips = store.get("trips", []); // saved trips: { id, mode, from, to, date, returnDate, adults, option, links, status }
 let invite = store.get("invite", "");
 let inviteNeeded = false;
 let busy = false;
@@ -157,6 +158,8 @@ function renderAction(a) {
       const btn = h("button", { class: "btn go", type: "button", onclick: () => { openUrl(a.url); btn.className = "btn done"; btn.textContent = "✓ Calling"; } }, `Call ${a.to || ""}`.trim());
       return h("div", { class: "card" }, h("div", { class: "kicker ask" }, "Needs your tap · Call"), h("h3", {}, a.to || "+" + a.phone), h("div", { class: "btns" }, btn));
     }
+    case "trip":
+      return tripCard(a);
     case "links":
       return h("div", { class: "card" },
         h("div", { class: "kicker" }, "Ready"),
@@ -171,11 +174,14 @@ function renderAction(a) {
         catch (e) { nudge.disabled = false; nudge.textContent = "Text me when it's time"; note.textContent = pushError(e); }
       } }, "Text me when it's time") : null;
       const note = h("span", { class: "note" }, on && upcoming ? "I'll text you on time, even if the app is closed." : "");
-      return h("div", { class: "card" },
-        h("div", { class: "kicker" }, "Reminder set"),
-        h("h3", {}, a.text), h("div", { class: "sub" }, fmtTime(a.at)),
+      return h("div", { class: "card rem-card" },
+        h("div", { class: "kicker" }, doodle("alarm"), "Reminder set"),
+        h("div", { class: "rem-main" },
+          h("div", { class: "rem-when" }, h("b", {}, clock(a.at)), h("small", {}, dayLabel(localDay(new Date(a.at))))),
+          h("div", { class: "rem-what" }, h("h3", {}, a.text), h("small", {}, upcoming ? relTime(a.at) : "Done"))),
         h("div", { class: "btns" }, nudge,
-          a.calendarUrl ? h("a", { class: "btn soft", href: a.calendarUrl, target: "_blank", rel: "noopener" }, "Add to Google Calendar") : null),
+          h("button", { class: "btn soft", type: "button", onclick: () => showTab("plans") }, "See in Plans"),
+          a.calendarUrl ? h("a", { class: "btn soft", href: a.calendarUrl, target: "_blank", rel: "noopener" }, "Google Calendar") : null),
         note);
     }
     case "push_offer": {
@@ -256,13 +262,7 @@ function applyActions(actions) {
   for (const a of actions) {
     if (a.type === "save_contact") saveContact(a.name, a.phone);
     if (a.type === "memory") a.op === "forget" ? forget(a.text) : remember(a.text);
-    if (a.type === "reminder") {
-      const r = { id: "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: a.text, at: a.at, done: false };
-      reminders.push(r);
-      store.set("reminders", reminders);
-      if (pushOn()) pushApi({ op: "remind", sub: pushState.sub, id: r.id, text: r.text, at: r.at })
-        .then(() => { r.pushed = true; store.set("reminders", reminders); }).catch(() => {});
-    }
+    if (a.type === "reminder") addReminder(a.text, a.at);
   }
 }
 
@@ -271,6 +271,7 @@ async function send(text) {
   text = (text || "").trim();
   if (!text || busy) return;
   if (!profile) return openOnboard();
+  if (!$("#plans").hidden) showTab("chat");
   busy = true; $("#sendBtn").disabled = true;
   input.value = ""; autoGrow();
   history.push({ role: "user", content: text });
@@ -421,9 +422,218 @@ function checkReminders() {
       navigator.vibrate?.([200, 100, 200]);
     }
   }
-  if (changed) store.set("reminders", reminders.filter((r) => !r.done || Date.now() - new Date(r.at) < 864e5));
+  if (changed) { reminders = reminders.filter((r) => !r.done || Date.now() - new Date(r.at) < 7 * 864e5); store.set("reminders", reminders); renderPlans(); }
 }
 
+
+// ------------------------------------------------------------------ Plans
+// Reminders and trips as a real system: one timeline you can see, change and tick off.
+const pad = (n) => String(n).padStart(2, "0");
+const localDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function dayLabel(ymd) {
+  if (!ymd) return "Pick a date";
+  if (ymd === localDay(new Date())) return "Today";
+  if (ymd === localDay(new Date(Date.now() + 864e5))) return "Tomorrow";
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+}
+const clock = (iso) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+const hhmm = (local) => (local ? local.slice(11, 16) : "");
+const durText = (m) => `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
+function relTime(iso) {
+  const m = Math.round((new Date(iso) - Date.now()) / 60000);
+  if (m < 1) return "now";
+  if (m < 60) return `in ${m} min`;
+  const hr = Math.round(m / 60);
+  if (hr < 24) return `in ${hr} hr${hr > 1 ? "s" : ""}`;
+  const d = Math.round(hr / 24);
+  return `in ${d} day${d > 1 ? "s" : ""}`;
+}
+const MODE = { flight: ["plane", "Flight"], train: ["train", "Train"], bus: ["bus", "Bus"], hotel: ["bed", "Stay"] };
+const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+function addReminder(text, at) {
+  const r = { id: uid("r"), text, at, done: false };
+  reminders.push(r);
+  store.set("reminders", reminders);
+  if (pushOn()) pushApi({ op: "remind", sub: pushState.sub, id: r.id, text: r.text, at: r.at })
+    .then(() => { r.pushed = true; store.set("reminders", reminders); renderPlans(); }).catch(() => {});
+  renderPlans();
+  return r;
+}
+// A scheduled text can't be recalled one by one, so after a change we move to a fresh line and re-send what's left.
+let resyncTimer;
+function resyncSoon() { clearTimeout(resyncTimer); resyncTimer = setTimeout(() => { if (pushOn()) rotatePush().catch(() => {}); }, 1200); }
+function updateReminder(r, patch) {
+  Object.assign(r, patch);
+  if (patch.at) r.done = false;
+  store.set("reminders", reminders); renderPlans();
+  if (r.pushed) resyncSoon();
+}
+function deleteReminder(r) {
+  reminders = reminders.filter((x) => x !== r);
+  store.set("reminders", reminders); renderPlans();
+  if (r.pushed) resyncSoon();
+}
+
+// ---- trips
+const tripKey = (a, o) => [a.mode, a.from, a.to, a.date, o?.id || ""].join("|").toLowerCase();
+function tripStart(t) {
+  if (t.option?.out?.dep) return new Date(t.option.out.dep + "+05:30");
+  if (t.date) return new Date(t.date + "T09:00:00");
+  return new Date(8.64e15);
+}
+const tripOver = (t) => (t.returnDate || t.date) && (t.returnDate || t.date) < localDay(new Date());
+function saveTrip(a, o) {
+  const key = tripKey(a, o);
+  if (trips.some((t) => t.key === key)) return;
+  trips.push({ id: uid("t"), key, mode: a.mode, from: a.from || null, to: a.to, date: a.date, returnDate: a.returnDate || null,
+    adults: a.adults || 1, option: o || null, links: o ? [{ label: a.source || "Book", url: o.bookUrl }, ...(a.links || [])] : a.links || [], status: "planned", source: a.source || null });
+  store.set("trips", trips); renderPlans();
+}
+function tripMeta(a) {
+  if (a.mode === "hotel") return `${dayLabel(a.date)} → ${dayLabel(a.returnDate)} · ${a.adults || 2} guests`;
+  return [dayLabel(a.date), a.returnDate && `back ${dayLabel(a.returnDate)}`, (a.adults || 1) > 1 && `${a.adults} travellers`].filter(Boolean).join(" · ");
+}
+function saveBtn(a, o) {
+  const saved = () => trips.some((t) => t.key === tripKey(a, o));
+  const b = h("button", { class: saved() ? "btn done" : "btn soft", type: "button", onclick: () => {
+    saveTrip(a, o); b.className = "btn done"; b.textContent = "✓ In Plans";
+  } }, saved() ? "✓ In Plans" : "Save to Plans");
+  return b;
+}
+function legLine(l, label) {
+  const plus = l.arr && l.dep && l.arr.slice(0, 10) > l.dep.slice(0, 10) ? h("sup", {}, "+1") : null;
+  return h("div", { class: "leg" },
+    label ? h("small", { class: "leg-label" }, label) : null,
+    h("div", { class: "leg-times" },
+      h("div", { class: "pt" }, h("b", {}, hhmm(l.dep)), h("small", {}, l.from || "")),
+      h("div", { class: "line" }, h("small", {}, durText(l.mins)), h("i"),
+        h("small", {}, l.stops ? `${l.stops} stop${l.stops > 1 ? "s" : ""}${l.via?.length ? " · " + l.via.join(", ") : ""}` : "Non-stop")),
+      h("div", { class: "pt end" }, h("b", {}, hhmm(l.arr), plus), h("small", {}, l.to || ""))));
+}
+function fareRow(a, o) {
+  return h("div", { class: "fare" },
+    h("div", { class: "fare-top" },
+      h("span", { class: "air" }, o.out.airline),
+      o.tag ? h("span", { class: "tag" }, o.tag) : null,
+      h("b", { class: "price" }, o.price)),
+    legLine(o.out, o.back ? "Going" : null),
+    o.back ? legLine(o.back, "Return") : null,
+    o.bags ? h("small", { class: "bags" }, `${o.bags.cabin} cabin bag${o.bags.checked ? ` · ${o.bags.checked} checked` : ""} included`) : null,
+    h("div", { class: "btns" }, h("a", { class: "btn go", href: o.bookUrl, target: "_blank", rel: "noopener" }, "Book"), saveBtn(a, o)));
+}
+function tripCard(a) {
+  const [ico, label] = MODE[a.mode] || MODE.flight;
+  const live = (a.options || []).length > 0;
+  return h("div", { class: "card trip" },
+    h("div", { class: "kicker" }, live ? h("i", { class: "live", "aria-hidden": "true" }) : null, live ? `Live from ${a.source}` : label),
+    h("div", { class: "trip-head" }, doodle(ico),
+      h("div", {}, h("b", {}, a.from ? `${a.from} → ${a.to}` : a.to), h("small", {}, tripMeta(a)))),
+    live ? h("div", { class: "fares" }, a.options.map((o) => fareRow(a, o))) : null,
+    !live ? h("div", { class: "btns" }, saveBtn(a, null)) : null,
+    h("div", { class: "app-chips" }, h("small", {}, live ? "Also check" : "Seats and prices on"),
+      (a.links || []).map((l) => h("a", { class: "chip", href: l.url, target: "_blank", rel: "noopener" }, l.label))),
+    live ? h("span", { class: "note" }, "Prices can change. You book and pay on the site.") : null);
+}
+
+// ---- the Plans view
+function remRow(r) {
+  const past = r.done || new Date(r.at) <= new Date();
+  const edit = h("div", { class: "row-edit", hidden: true });
+  const toggleEdit = () => {
+    if (!edit.hidden) { edit.hidden = true; return; }
+    const d = new Date(r.at); const val = `${localDay(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const inp = h("input", { type: "datetime-local", value: val, class: "mini", "aria-label": "New time" });
+    edit.replaceChildren(inp, h("button", { class: "btn go sm", type: "button", onclick: () => {
+      if (!inp.value) return;
+      const at = new Date(inp.value);
+      if (at <= new Date()) { inp.setCustomValidity("Pick a time in the future"); inp.reportValidity(); return; }
+      updateReminder(r, { at: at.toISOString() });
+    } }, "Save"));
+    edit.hidden = false;
+  };
+  return h("div", { class: "plan-row" + (past ? " past" : "") },
+    h("div", { class: "when" }, h("b", {}, clock(r.at))),
+    h("div", { class: "what" },
+      h("b", {}, r.text),
+      h("small", {}, past ? "Done" : relTime(r.at) + (r.pushed ? " · I'll text you" : "")),
+      h("div", { class: "row-acts" },
+        past
+          ? h("button", { type: "button", onclick: () => addReminder(r.text, new Date(Date.now() + 10 * 60000).toISOString()) }, "Again in 10 min")
+          : h("button", { type: "button", onclick: () => updateReminder(r, { done: true }) }, "Done"),
+        !past ? h("button", { type: "button", onclick: toggleEdit }, "Change time") : null,
+        h("button", { type: "button", class: "del", onclick: () => deleteReminder(r) }, "Delete")),
+      edit));
+}
+function ticket(t) {
+  const [ico, label] = MODE[t.mode] || MODE.flight;
+  const o = t.option;
+  const remindAt = o?.out?.dep ? new Date(new Date(o.out.dep + "+05:30").getTime() - 3 * 3600e3)
+    : t.date ? new Date(t.date + "T08:00:00") : null;
+  const status = h("span", { class: "status" + (t.status === "booked" ? " ok" : "") }, t.status === "booked" ? "Booked" : "Planned");
+  return h("div", { class: "ticket" },
+    h("div", { class: "ticket-top" }, doodle(ico), h("small", {}, label + (o ? " · " + o.out.airline : "")), status),
+    h("div", { class: "ticket-route" + (o ? "" : " cities") },
+      t.from ? h("div", {}, h("b", {}, o?.out?.from || t.from), o ? h("small", {}, t.from) : null) : null,
+      t.from ? h("span", { class: "arrow", "aria-hidden": "true" }, "→") : null,
+      h("div", { class: t.from ? "end" : "" }, h("b", {}, o?.out?.to || t.to), o ? h("small", {}, t.to) : null)),
+    h("div", { class: "ticket-meta" },
+      h("span", {}, tripMeta(t)),
+      o ? h("span", {}, `${hhmm(o.out.dep)} → ${hhmm(o.out.arr)}`) : null,
+      o ? h("b", {}, o.price) : null),
+    h("div", { class: "row-acts" },
+      t.links?.[0] ? h("a", { href: t.links[0].url, target: "_blank", rel: "noopener" }, t.status === "booked" ? "Open" : "Book") : null,
+      h("button", { type: "button", onclick: () => { t.status = t.status === "booked" ? "planned" : "booked"; store.set("trips", trips); renderPlans(); } },
+        t.status === "booked" ? "Not booked yet" : "I booked it"),
+      remindAt && remindAt > new Date() ? h("button", { type: "button", onclick: (e) => {
+        addReminder(t.mode === "flight" ? `Leave for the airport: ${t.from} → ${t.to}` : `${label} today: ${t.from ? t.from + " → " : ""}${t.to}`, remindAt.toISOString());
+        e.target.textContent = "✓ Reminder set"; e.target.disabled = true;
+      } }, o ? "Remind me 3h before" : "Remind me that morning") : null,
+      h("button", { type: "button", class: "del", onclick: () => { trips = trips.filter((x) => x !== t); store.set("trips", trips); renderPlans(); } }, "Remove")));
+}
+function renderPlans() {
+  const box = $("#plans"); if (!box) return;
+  const now = Date.now();
+  const upcomingRems = reminders.filter((r) => !r.done && new Date(r.at) > now - 60000);
+  const upcomingTrips = trips.filter((t) => !tripOver(t));
+  const items = [
+    ...upcomingRems.map((r) => ({ t: new Date(r.at), day: localDay(new Date(r.at)), el: () => remRow(r) })),
+    ...upcomingTrips.map((t) => ({ t: tripStart(t), day: t.date || "", el: () => ticket(t) })),
+  ].sort((a, b) => a.t - b.t);
+  const count = items.length;
+  $("#plansCount").textContent = count ? String(count) : "";
+  const todayN = items.filter((i) => i.day === localDay(new Date())).length;
+  const head = h("div", { class: "plans-head" },
+    h("small", {}, new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })),
+    h("h1", {}, count ? (todayN ? `${todayN} thing${todayN > 1 ? "s" : ""} today` : "All clear today") : "Nothing planned yet"),
+    h("p", { class: "muted" }, count ? `${upcomingRems.length} reminder${upcomingRems.length === 1 ? "" : "s"} · ${upcomingTrips.length} trip${upcomingTrips.length === 1 ? "" : "s"} coming up` : "Ask Sherr I and it lands here."));
+  const groups = [];
+  let cur;
+  for (const it of items) {
+    if (!cur || cur.day !== it.day) { cur = { day: it.day, rows: [] }; groups.push(cur); }
+    cur.rows.push(it.el());
+  }
+  const body = groups.map((g) => h("section", { class: "plan-day" }, h("h4", {}, g.day ? dayLabel(g.day) : "No date yet"), g.rows));
+  const empty = !count ? h("div", { class: "plans-empty" },
+    ["Remind me to pay rent on the 5th at 10am", "Flights from Hyderabad to Goa next Friday", "Train from Anantapur to Bengaluru tomorrow"].map((q) =>
+      h("button", { class: "try", type: "button", onclick: () => { showTab("chat"); send(q); } }, doodle(q.startsWith("Remind") ? "alarm" : q.startsWith("Flights") ? "plane" : "train"), h("span", {}, q)))) : null;
+  const done = [...reminders.filter((r) => r.done || new Date(r.at) <= now - 60000)].sort((a, b) => new Date(b.at) - new Date(a.at));
+  const past = trips.filter(tripOver);
+  const history = done.length || past.length ? h("details", { class: "plan-done" },
+    h("summary", {}, `Done · ${done.length + past.length}`), done.map(remRow), past.map(ticket)) : null;
+  box.replaceChildren(...[head, ...body, empty, history].filter(Boolean));
+}
+
+// ---- tabs
+function showTab(tab) {
+  const plans = tab === "plans";
+  $("#plans").hidden = !plans; feed.hidden = plans;
+  document.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  if (plans) renderPlans(); else scrollDown();
+  store.set("tab", tab);
+}
+document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
 // ------------------------------------------------------------- About you
 // Everything Sherr I knows about you, in one place you can read, fix and wipe.
@@ -618,9 +828,11 @@ function offerPush() {
 renderPowers();
 renderTexts();
 renderAbout();
+renderPlans();
 for (const m of history) addRow(m.role, m.content, m.actions || []);
 greet();
 setInterval(checkReminders, 20_000); checkReminders();
 fetch("/api/chat").then((r) => r.json()).then((s) => { inviteNeeded = !!s.invite && !invite; if (!profile) setTimeout(openOnboard, history.length ? 0 : 3200); }).catch(() => { if (!profile) setTimeout(openOnboard, 3200); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").then(() => { readInbox(); checkPush(); }).catch(() => {});
 setTimeout(offerPush, history.length ? 600 : 3600);
+$("#brandBtn")?.addEventListener("click", () => showTab("chat"));
