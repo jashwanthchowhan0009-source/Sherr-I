@@ -1,3 +1,5 @@
+/* Dancing Script © The Dancing Script Project Authors, SIL Open Font License 1.1 */
+@font-face{font-family:"Dancing Script";src:url(/fonts/dancing-script-700.woff2) format("woff2");font-weight:700;font-display:swap}
 /* Sherr I — paper and ink. Light: white page, black ink. Dark: the same, inverted.
    Colour budget: ~90% page, ~9% ink, ~1% amber (focus, "needs your tap" dot, live mic). */
 :root{
@@ -48,7 +50,7 @@ button{cursor:pointer}
   padding:calc(12px + env(safe-area-inset-top,0px)) max(18px,env(safe-area-inset-right,0px)) 12px max(18px,env(safe-area-inset-left,0px))}
 .brand{display:flex;align-items:center;gap:8px;background:none;border:0;padding:0}
 .brand .logo{width:34px;height:34px;object-fit:cover;border-radius:50%}
-.brand-name{font-family:var(--hand);font-weight:700;font-size:22px;line-height:1}
+.brand-name{font-family:"Dancing Script","Kalam",cursive;font-weight:700;font-size:30px;line-height:1;letter-spacing:.01em;padding-top:2px}
 .text-btn{background:none;border:0;padding:8px 2px;color:var(--ink-2);font-size:15px;display:flex;align-items:center;gap:6px}
 .text-btn:hover{color:var(--ink)}
 
@@ -184,7 +186,7 @@ button{cursor:pointer}
 .tabs button[aria-selected="true"]{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .tabs .count:empty{display:none}
 .tabs .count{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--ink);color:var(--on-ink);font-size:11px;line-height:18px;text-align:center}
-@media (max-width:380px){.top .brand-name{display:none}}
+@media (max-width:350px){.top .brand-name{display:none}}
 
 /* ---------- Plans ---------- */
 .plans{flex:1;overflow-y:auto;padding:6px max(18px,env(safe-area-inset-right,0px)) 24px max(18px,env(safe-area-inset-left,0px));overscroll-behavior:contain}
@@ -271,6 +273,6 @@ button{cursor:pointer}
 .chip{font-size:13px;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:5px 11px}
 .chip::after{content:" ↗";color:var(--ink-3)}
 .brand-name,.text-btn{white-space:nowrap}
-@media (max-width:440px){.top .brand-name{display:none}.top{gap:8px}}
+@media (max-width:440px){.top{gap:8px}.top .brand .logo{width:30px;height:30px}.text-btn{font-size:14px}}
 .ticket-route.cities b{font-size:clamp(17px,5vw,22px);overflow-wrap:anywhere}
 .ticket-route.cities .arrow{margin-bottom:2px}

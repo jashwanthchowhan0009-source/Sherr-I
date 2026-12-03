@@ -1,7 +1,7 @@
 // Sherr I service worker: app shell offline (network-first), and Sherr I's own texts (push).
-const CACHE = "sherr-i-v3";
+const CACHE = "sherr-i-v4";
 const INBOX = "sherr-inbox";
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/img/tiger.png", "/icons/icon-192.png", "/icons/badge-96.png", "/manifest.webmanifest"];
+const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/img/tiger.png", "/icons/icon-192.png", "/icons/badge-96.png", "/manifest.webmanifest", "/fonts/dancing-script-700.woff2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

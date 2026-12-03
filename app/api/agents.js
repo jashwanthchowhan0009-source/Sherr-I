@@ -6,12 +6,6 @@ const json = (data, status = 200) =>
 
 export async function GET(request) {
   const q = new URL(request.url).searchParams;
-  if (q.get("selftest") === "f1") { // TEMP: prove a live flight search end to end
-    const { searchFlights } = await import("../lib/flights.js");
-    const date = new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
-    try { const r = await searchFlights({ from: "Hyderabad", to: "Goa", date }); return json({ date, n: r.options.length, first: r.options[0] }); }
-    catch (e) { return json({ error: String(e.message || e) }, 502); }
-  }
   const id = q.get("tools");
   if (id) {
     const a = AGENTS[id];
