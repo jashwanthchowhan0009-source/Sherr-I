@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pickOptions, searchFlights } from "../lib/flights.js";
+import { pickOptions, searchFlights, airport } from "../lib/flights.js";
+
+test("Indian city names map to the right airports", () => {
+  assert.equal(airport("Goa"), "GOI");
+  assert.equal(airport("Bangalore"), "BLR");
+  assert.equal(airport("new delhi airport"), "DEL");
+  assert.equal(airport("ixz"), "IXZ");
+  assert.equal(airport("Shillong"), "Shillong");
+});
 import { runTool } from "../lib/agent.js";
 
 const it = (id, price, secs, extra = {}) => ({
@@ -36,7 +44,8 @@ test("Kiwi agent is called over MCP with Indian rupees and dd/mm/yyyy", async ()
   assert.equal(call.params.arguments.departureDate, "10/12/2026");
   assert.equal(call.params.arguments.currency, "INR");
   assert.equal(r.action.type, "trip");
-  assert.equal(r.action.options[0].price, "₹5200");
+  assert.equal(r.action.options[0].price, "₹5,200");
+  assert.equal(call.params.arguments.flyTo, "DEL");
   assert.equal(r.action.source, "Kiwi.com");
 });
 

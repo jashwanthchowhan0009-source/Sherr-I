@@ -165,9 +165,9 @@ export async function runTool(name, args, ctx) {
       }
       try {
         const { options } = await searchFlights({ from: args.from, to: args.to, date: args.date, returnDate: args.return_date, adults: args.adults }, { fetchImpl: ctx.fetchImpl });
-        const brief = options.map((o) => ({ tag: o.tag, price: o.price, airline: o.out.airline, dep: o.out.dep, mins: o.out.mins, stops: o.out.stops }));
+        const brief = options.map((o) => ({ tag: o.tag, price: o.price, airline: o.out.airline, dep: o.out.dep, mins: o.out.mins, stops: o.out.stops, to: `${o.out.toCity} (${o.out.to})` }));
         return {
-          result: { ok: true, live: true, source: "Kiwi.com", options: brief, note: brief.length ? "cards show every option; mention the best one or two in a line, don't list them all" : "no flights found; suggest another date" },
+          result: { ok: true, live: true, source: "Kiwi.com", options: brief, note: brief.length ? "cards show every option; mention the best one or two in a line, don't list them all. If the destination city isn't the place they meant, say so and ask for the airport." : "no flights found; suggest another date" },
           action: { ...base, source: "Kiwi.com", options },
         };
       } catch (e) {
