@@ -57,6 +57,18 @@ jobs:
             --notes "Voice control preview. Install the APK, open Sherr I, allow the mic and turn on Sherr voice control." \
             --prerelease
 
+      # Keeps sherr-i-app.vercel.app/download in step with the newest build.
+      - name: Update the website download
+        if: success()
+        shell: bash
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk app/download/SherrI.apk
+          KB=$(( $(stat -c%s app/download/SherrI.apk) / 1024 ))
+          echo "{ \"version\": \"0.1.${{ github.run_number }}\", \"build\": ${{ github.run_number }}, \"sizeKB\": $KB, \"date\": \"$(date -u +%F)\" }" > app/download/version.json
+          git add app/download
+          git -c user.name="sherr-ci" -c user.email="ci@users.noreply.github.com" commit -qm "Android preview ${{ github.run_number }} on the download page" || exit 0
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
+
       # Leaves a short build report on the ci-status branch so changes can be checked without the Actions UI.
       - name: Report
         if: always()
