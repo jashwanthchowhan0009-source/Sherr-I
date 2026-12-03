@@ -76,6 +76,9 @@
       <button class="icon-btn" data-close aria-label="Close">✕</button>
     </div>
     <p class="muted">Switch on what Sherr I can do for you. Anything that sends, calls or pays always waits for your tap.</p>
+    <button class="about-row" id="aboutRow" type="button">
+      <span class="txt"><b>Sherr I knows you</b><small id="aboutCount">Nothing yet</small></span><span aria-hidden="true">›</span>
+    </button>
     <div class="group" id="textsYou"></div>
     <div class="group"><h4>Look</h4>
       <div class="seg" id="themeSeg" role="group" aria-label="Theme">
@@ -86,6 +89,32 @@
     <div class="sheet-foot">
       <button class="link-btn" id="editProfile">Edit name and language</button>
       <button class="link-btn danger" id="clearChat">Clear chat</button>
+    </div>
+  </div>
+</div>
+
+<!-- About you: what Sherr I knows -->
+<div class="sheet" id="about" role="dialog" aria-modal="true" aria-labelledby="aboutTitle" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h2 id="aboutTitle">About you</h2>
+      <button class="icon-btn" data-close aria-label="Close">✕</button>
+    </div>
+    <p class="muted">What Sherr I knows, so every answer fits you. Kept on this phone, and shared with the AI only to answer you.</p>
+    <div class="basics" id="aboutBasics"></div>
+    <form id="memForm" class="mem-form">
+      <input id="memInput" maxlength="160" placeholder="Teach Sherr I something about you" aria-label="Teach Sherr I something about you">
+      <button class="btn go" type="submit">Add</button>
+    </form>
+    <small class="note" id="memNote"></small>
+    <div id="memList" class="mem-list"></div>
+    <div class="power">
+      <div class="txt"><b>Learn from chats</b><small>Picks up things like family names, your city or diet when you mention them.</small></div>
+      <label class="switch"><input type="checkbox" id="learnToggle" aria-label="Learn from chats"><span></span></label>
+    </div>
+    <div class="sheet-foot">
+      <span></span>
+      <button class="link-btn danger" id="forgetAll" type="button">Forget everything</button>
     </div>
   </div>
 </div>

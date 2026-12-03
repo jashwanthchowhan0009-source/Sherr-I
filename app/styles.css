@@ -152,3 +152,27 @@ button{cursor:pointer}
 .mini.wide{flex:1;min-width:140px}
 .mini:focus{outline:none;border-color:var(--line)}
 #textsYou .note{display:block;margin-top:8px}
+
+/* About you / memory */
+.about-row{width:100%;display:flex;align-items:center;gap:12px;margin:16px 0 4px;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.about-row .txt{flex:1;min-width:0}
+.about-row b{display:block;font-weight:600;font-size:15px}
+.about-row small{color:var(--ink-2);font-size:13px}
+.about-row>span:last-child{font-size:22px;color:var(--ink-3)}
+.basics{display:flex;gap:8px;margin:16px 0 4px}
+.basic{flex:1;min-width:0;background:var(--soft);border-radius:14px;padding:10px 12px}
+.basic small{display:block;color:var(--ink-3);font-size:12px}
+.basic b{display:block;font-weight:500;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mem-form{display:flex;gap:8px;margin-top:14px}
+.mem-form input{flex:1;min-width:0;background:var(--soft);border:1px solid transparent;border-radius:999px;padding:11px 16px;color:var(--ink);font:inherit;font-size:15px}
+.mem-form input:focus{outline:none;border-color:var(--line)}
+.mem-list{margin:6px 0 8px}
+.mem{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:15px}
+.mem span{flex:1;min-width:0}
+.mem-list .empty{padding:14px 0;font-size:14px}
+.icon-btn.sm{width:30px;height:30px;font-size:13px;flex:none}
+.mem-chip{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:13px;color:var(--ink-2);padding:2px 4px}
+.mem-chip .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.mem-chip.off{opacity:.55}
+.mem-chip.off .dot{background:var(--ink-3)}
+.chip-btn{background:none;border:0;padding:0;font:inherit;font-size:13px;color:var(--ink);text-decoration:underline;text-underline-offset:2px;cursor:pointer}

@@ -70,7 +70,7 @@ test("agent loop: tool call -> action card -> reply", async () => {
 test("powers switched off remove their tools", async () => {
   const { fetchImpl, calls } = fakeGateway([{ role: "assistant", content: "ok" }]);
   await respond({ messages: [{ role: "user", content: "hi" }], powers: ["reminders"] }, { gatewayToken: "t", fetchImpl });
-  assert.deepEqual(calls[0].tools.map((t) => t.function.name), ["set_reminder"]);
+  assert.deepEqual(calls[0].tools.map((t) => t.function.name), ["set_reminder", "remember", "forget"]);
 });
 
 test("ask_model routes to the named model", async () => {

@@ -59,6 +59,8 @@ const ALL = POWER_GROUPS.flatMap(([, list]) => list.map((p) => p[0]));
 let profile = store.get("profile", null);
 let powers = store.get("powers", ALL);
 let contacts = store.get("contacts", []);
+let memory = store.get("memory", []); // [{ id, text, at }] what Sherr I knows about you, on this phone
+let learn = store.get("learn", true);
 let history = store.get("history", []); // [{role, content, actions?}]
 let reminders = store.get("reminders", []);
 let invite = store.get("invite", "");
@@ -209,14 +211,51 @@ function renderAction(a) {
     }
     case "save_contact":
       return h("div", { class: "card" }, h("div", { class: "kicker" }, "Saved on this phone"), h("h3", {}, `${a.name} · +${a.phone}`));
+    case "memory": {
+      const undo = a.op === "forget" ? null : h("button", { class: "chip-btn", type: "button", onclick: () => {
+        forget(a.text); chip.classList.add("off"); label.textContent = "Okay, forgot it"; undo.remove();
+      } }, "Undo");
+      const label = h("span", {}, a.op === "forget" ? `Forgot: ${a.text}` : `Remembered: ${a.text}`);
+      const chip = h("div", { class: "mem-chip" }, h("i", { class: "dot", "aria-hidden": "true" }), label, undo,
+        h("button", { class: "chip-btn", type: "button", onclick: () => openAbout() }, "See all"));
+      return chip;
+    }
     default:
       return null;
   }
 }
 
+// ------------------------------------------------------------------- memory
+const norm = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
+function similar(a, b) {
+  a = norm(a); b = norm(b);
+  if (!a || !b) return false;
+  if (a.includes(b) || b.includes(a)) return true;
+  const A = new Set(a.split(" ")), B = new Set(b.split(" "));
+  const both = [...A].filter((w) => B.has(w)).length;
+  return both / Math.max(A.size, B.size) >= 0.6;
+}
+function remember(text) {
+  text = String(text).trim().slice(0, 160);
+  if (!text) return null;
+  memory = memory.filter((m) => !similar(m.text, text)); // newest wording wins
+  const m = { id: "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), text, at: new Date().toISOString() };
+  memory.push(m);
+  memory = memory.slice(-80);
+  store.set("memory", memory); renderAbout();
+  return m;
+}
+function forget(text) {
+  const before = memory.length;
+  memory = memory.filter((m) => !similar(m.text, text));
+  store.set("memory", memory); renderAbout();
+  return before - memory.length;
+}
+
 function applyActions(actions) {
   for (const a of actions) {
     if (a.type === "save_contact") saveContact(a.name, a.phone);
+    if (a.type === "memory") a.op === "forget" ? forget(a.text) : remember(a.text);
     if (a.type === "reminder") {
       const r = { id: "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: a.text, at: a.at, done: false };
       reminders.push(r);
@@ -246,7 +285,8 @@ async function send(text) {
       headers: { "Content-Type": "application/json", ...(invite ? { "x-sherr-invite": invite } : {}) },
       body: JSON.stringify({
         messages: history.slice(-20).map(({ role, content }) => ({ role, content })),
-        profile, powers, contacts,
+        profile, powers, contacts, learn,
+        memory: memory.map((m) => m.text),
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -384,6 +424,38 @@ function checkReminders() {
   if (changed) store.set("reminders", reminders.filter((r) => !r.done || Date.now() - new Date(r.at) < 864e5));
 }
 
+
+// ------------------------------------------------------------- About you
+// Everything Sherr I knows about you, in one place you can read, fix and wipe.
+function openAbout() { sheet("#powers", false); renderAbout(); sheet("#about", true); }
+function renderAbout() {
+  const list = $("#memList"); if (!list) return;
+  $("#aboutCount") && ($("#aboutCount").textContent = memory.length ? `${memory.length} thing${memory.length > 1 ? "s" : ""}` : "Nothing yet");
+  $("#aboutBasics").replaceChildren(
+    h("div", { class: "basic" }, h("small", {}, "Name"), h("b", {}, profile?.name || "—")),
+    h("div", { class: "basic" }, h("small", {}, "Talks in"), h("b", {}, profile?.language || "—")),
+    h("div", { class: "basic" }, h("small", {}, "Contacts"), h("b", {}, String(contacts.length))));
+  list.replaceChildren(...(memory.length ? [...memory].reverse().map((m) => h("div", { class: "mem" },
+    h("span", {}, m.text),
+    h("button", { class: "icon-btn sm", type: "button", "aria-label": `Forget: ${m.text}`, onclick: () => { forget(m.text); } }, "✕")))
+    : [h("p", { class: "muted empty" }, "Nothing yet. Just talk normally, or teach me here: \"I'm vegetarian\", \"Amma's birthday is 12 March\", \"I work in Hyderabad\".")]));
+  const cb = $("#learnToggle"); if (cb) cb.checked = learn;
+}
+$("#aboutRow")?.addEventListener("click", openAbout);
+$("#about")?.addEventListener("click", (e) => { if (e.target.id === "about" || e.target.closest("[data-close]")) sheet("#about", false); });
+$("#memForm")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = $("#memInput").value.trim();
+  if (!v) return;
+  if (/\b(password|passcode|otp|cvv|aadhaa?r)\b|\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/i.test(v)) { $("#memNote").textContent = "I don't keep passwords, OTPs or ID/card numbers. Keep those safe with you."; return; }
+  remember(v); $("#memInput").value = ""; $("#memNote").textContent = "";
+});
+$("#learnToggle")?.addEventListener("change", (e) => { learn = e.target.checked; store.set("learn", learn); });
+$("#forgetAll")?.addEventListener("click", () => {
+  if (!memory.length) return;
+  if (!confirm("Forget everything Sherr I knows about you?")) return;
+  memory = []; store.set("memory", memory); renderAbout();
+});
 
 // ------------------------------------------------------- Sherr I texts you
 // Like a person would: reminders on time and a morning brief, as real notifications, app open or not.
@@ -545,6 +617,7 @@ function offerPush() {
 
 renderPowers();
 renderTexts();
+renderAbout();
 for (const m of history) addRow(m.role, m.content, m.actions || []);
 greet();
 setInterval(checkReminders, 20_000); checkReminders();
