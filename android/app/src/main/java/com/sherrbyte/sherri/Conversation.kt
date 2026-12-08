@@ -35,6 +35,9 @@ class Conversation(private val svc: SherrService, private val bubble: Bubble) : 
 
     private val ends = setOf("bas", "bus", "bye", "bye bye", "ok bye", "okay bye", "goodbye", "stop", "band karo", "bas karo",
         "that's all", "that is all", "thats all", "stop talking", "chup", "chup ho jao", "thank you bye", "thanks bye", "ruk jao bas")
+    private var pendingConsent: JSONObject? = null
+    private val yes = Regex("\\b(haan|ha|han|yes|ok|okay|theek|thik|kar do|karo|sure|allow|hamesha|always|chalega)\\b")
+    private val always = Regex("\\b(hamesha|always|har baar)\\b")
     private val questionStart = Regex("^(what|why|how|who|when|where|which|tell|explain|kya|kaise|kyun|kyu|kaun|kab|kahan|kitna|kitne|batao|samjhao)\\b")
 
     override fun onInit(status: Int) {
@@ -99,6 +102,19 @@ class Conversation(private val svc: SherrService, private val bubble: Bubble) : 
         val t = text.lowercase().replace(Regex("[.!?,]"), "").trim()
         if (t in ends) { speak("Okay, bye!"); on = false; bubble.setTalking(false); return }
 
+        // Answering "may I ask <agent>?" out loud.
+        pendingConsent?.let { consent ->
+            pendingConsent = null
+            if (!yes.containsMatchIn(t)) { speak("Theek hai, kuch share nahi kiya."); return }
+            if (always.containsMatchIn(t)) store.allowAlways(consent.optString("agent"))
+            bubble.setThinking(true)
+            pool.execute {
+                val summary = approve(consent)
+                main.post { bubble.setThinking(false); if (on) speak(summary) }
+            }
+            return
+        }
+
         // Short phone commands ("scroll down", "YouTube kholo") are done right away, then Sherr keeps listening.
         val short = t.split(" ").size <= 5 && !questionStart.containsMatchIn(t)
         val cmd = if (short) Intents.parse(text) else null
@@ -118,7 +134,8 @@ class Conversation(private val svc: SherrService, private val bubble: Bubble) : 
                 if (reply == null) { speak("Network mein dikkat hai, ek baar phir bolo"); return@post }
                 history.add(JSONObject().put("role", "assistant").put("content", reply.first))
                 act(reply.second)
-                speak(reply.first)
+                pendingConsent = findConsent(reply.second)
+                speak(if (pendingConsent != null) "${reply.first} ${consentQuestion(pendingConsent!!)}" else reply.first)
             }
         }
     }
@@ -132,6 +149,7 @@ class Conversation(private val svc: SherrService, private val bubble: Bubble) : 
             .put("memory", JSONArray(store.memory()))
             .put("contacts", store.contacts())
             .put("learn", true)
+            .put("agentGrants", store.grants())
         val conn = (URL("https://sherr-i-app.vercel.app/api/chat").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 8000
@@ -144,6 +162,39 @@ class Conversation(private val svc: SherrService, private val bubble: Bubble) : 
         val j = JSONObject(stream.bufferedReader().use { it.readText() })
         Pair(j.optString("reply", ""), j.optJSONArray("actions") ?: JSONArray())
     }.getOrNull()
+
+    private fun findConsent(actions: JSONArray): JSONObject? {
+        for (i in 0 until actions.length()) {
+            val a = actions.optJSONObject(i) ?: continue
+            if (a.optString("type") == "consent") return a
+        }
+        return null
+    }
+
+    private fun consentQuestion(a: JSONObject): String {
+        val shares = a.optJSONArray("shares") ?: JSONArray()
+        val what = (0 until shares.length()).joinToString(", ") { shares.getJSONObject(it).optString("label").lowercase() }
+        return "${a.optString("agentName")} se poochun? Sirf $what share hoga, aapka naam aur number nahi. Haan ya na?"
+    }
+
+    /** They said yes: ask the outside agent with only the fields named on the card, and sum it up. */
+    private fun approve(a: JSONObject): String = runCatching {
+        val body = JSONObject().put("agent", a.optString("agent"))
+            .put("tool", a.optJSONObject("call")?.optString("tool"))
+            .put("args", a.optJSONObject("call")?.optJSONObject("args") ?: JSONObject())
+        val conn = (URL("https://sherr-i-app.vercel.app/api/agent").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 8000; readTimeout = 30000; doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        val j = JSONObject((if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() })
+        val o = j.optJSONObject("action")?.optJSONArray("options")?.optJSONObject(0)
+        if (o == null) "${a.optString("agentName")} pe abhi kuch nahi mila. Doosri date try karein?"
+        else {
+            val out = o.optJSONObject("out")
+            "Sabse accha: ${out?.optString("airline")}, ${o.optString("price")}, ${out?.optString("dep")?.drop(11)?.take(5)} baje. Book karne ke liye Sherr I app kholo."
+        }
+    }.getOrDefault("${a.optString("agentName")} se abhi baat nahi ho paayi. Thodi der baad try karo.")
 
     /** Things the brain prepared. Sending and calling still open the app for your tap. */
     private fun act(actions: JSONArray) {

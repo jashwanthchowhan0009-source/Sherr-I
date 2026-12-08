@@ -32,7 +32,9 @@ ol li::before{content:counter(s);flex:none;width:28px;height:28px;border-radius:
 ol li b{display:block;font-weight:600}
 ol li span{color:var(--ink-2);font-size:14.5px}
 .card{background:var(--soft);border-radius:18px;padding:16px 18px;margin-top:14px;font-size:15px}
-.card b{display:block;font-size:13px;color:var(--ink-2);margin-bottom:6px}
+.card>b:first-child{display:block;font-size:13px;color:var(--ink-2);margin-bottom:6px}
+.card a{color:var(--ink);font-weight:600}
+ol li span b{color:var(--ink);font-weight:600}
 .say{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .say span{border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;background:var(--bg)}
 .ghost{display:block;text-align:center;margin-top:26px;color:var(--ink);font-weight:500;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:14px}
@@ -45,7 +47,7 @@ footer{color:var(--ink-3);font-size:12.5px;text-align:center;margin-top:30px}
   <div class="top"><img src="/img/tiger.png" alt=""><span class="brand">Sherr</span></div>
 
   <h1>Talk to your phone.<br>It does it.</h1>
-  <p class="lead">Open apps, scroll, tap, pause a video, or just have a conversation. In Hinglish, hands-free.</p>
+  <p class="lead">Chat, plans, reminders and a real voice conversation. Plus open apps, scroll and tap by voice. In Hinglish, hands-free.</p>
 
   <a class="dl" id="dl" href="/download/SherrI.apk" download="SherrI.apk">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
@@ -56,11 +58,13 @@ footer{color:var(--ink-3);font-size:12.5px;text-align:center;margin-top:30px}
 
   <h2>Install in a minute</h2>
   <ol>
-    <li><div><b>Download the file</b><span>If Chrome says the file might be harmful, tap “Download anyway”. It's a preview, not on the Play Store yet.</span></div></li>
-    <li><div><b>Open it and tap Install</b><span>Android may ask to allow installs from Chrome. Allow it, then go back.</span></div></li>
-    <li><div><b>Open Sherr I, allow the mic</b><span>Then tap “Turn on” and switch on Sherr voice control.</span></div></li>
-    <li><div><b>Tap the Sherr bubble</b><span>Tap once for a command. Double-tap to have a conversation.</span></div></li>
+    <li><div><b>Download the file</b><span>Chrome may say “File might be harmful”. Tap <b>Download anyway</b>. It's safe, just not on the Play Store yet.</span></div></li>
+    <li><div><b>Open it and tap Install</b><span>If Android asks, allow installs from Chrome, then go back. If Play Protect says “Unsafe app blocked”, tap <b>More details → Install anyway</b>.</span></div></li>
+    <li><div><b>Open Sherr I</b><span>Allow the mic, then tap <b>Continue to Sherr I</b>. Chat, Plans and voice all work right away.</span></div></li>
+    <li><div><b>Optional: voice control of other apps</b><span>Tap <b>Turn on</b> → “Sherr voice control”. If the switch is greyed out: <b>App info → ⋮ → Allow restricted settings</b>, then turn it on.</span></div></li>
   </ol>
+
+  <div class="card"><b>Don't want to install?</b>Open <a href="/">sherr-i-app.vercel.app</a> in Chrome. Chat, Plans and talking all work there: double-tap the mic and just talk. Only controlling other apps needs the Android app.</div>
 
   <div class="card"><b>Try saying</b>
     <div class="say"><span>YouTube kholo</span><span>Pehla video kholo</span><span>Pause</span><span>Scroll down</span><span>Awaaz badhao</span><span>Back</span></div>

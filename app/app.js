@@ -272,9 +272,9 @@ function applyActions(actions) {
 }
 
 // ---------------------------------------------------------------- talking
-async function send(text) {
+async function send(text, opts = {}) {
   text = (text || "").trim();
-  if (!text || busy) return;
+  if (!text || busy) return null;
   if (!profile) return openOnboard();
   if (!$("#plans").hidden) showTab("chat");
   busy = true; $("#sendBtn").disabled = true;
@@ -294,6 +294,7 @@ async function send(text) {
         profile, powers, contacts, learn,
         memory: memory.map((m) => m.text),
         agentGrants: grants,
+        ...(opts.voice ? { mode: "voice" } : {}),
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -309,9 +310,11 @@ async function send(text) {
     history.push({ role: "assistant", content: reply, actions });
     store.set("history", history.slice(-80));
     addRow("assistant", reply, actions);
+    return { reply, actions };
   } catch {
     typing.remove();
     addRow("assistant", "Internet nahi mil raha. Connection check karke phir bhejo.");
+    return { reply: "Internet nahi mil raha.", actions: [], failed: true };
   } finally {
     busy = false; $("#sendBtn").disabled = false;
   }
@@ -322,19 +325,123 @@ input.addEventListener("input", autoGrow);
 input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer:coarse)").matches) { e.preventDefault(); send(input.value); } });
 $("#composer").addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });
 
-// voice in
+// ------------------------------------------------------------------- voice
+// One tap: say one thing. Double-tap: a real conversation. Sherr answers out loud and keeps listening.
+// In the Android app the phone's own mic and voice are used (window.SherrAndroid).
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const Native = window.SherrAndroid || null;
+const voiceLang = () => ({ Hindi: "hi-IN", Telugu: "te-IN", Tamil: "ta-IN" }[profile?.language] || "en-IN");
+let nativeWait = null;
+window.sherrNative = {
+  heard: (t) => { const w = nativeWait; nativeWait = null; w?.resolve(String(t || "")); },
+  partial: (t) => { if (talk.on) input.value = t; },
+  failed: () => { const w = nativeWait; nativeWait = null; w?.resolve(""); },
+  spoken: () => { const w = nativeWait; nativeWait = null; w?.resolve(); },
+};
+const voice = {
+  ok: !!(Native || SR),
+  listen() {
+    if (Native) return new Promise((resolve) => { nativeWait = { resolve }; Native.listen(voiceLang()); });
+    return new Promise((resolve) => {
+      const rec = new SR();
+      rec.lang = voiceLang(); rec.interimResults = true;
+      let said = "";
+      rec.onresult = (e) => { said = Array.from(e.results).map((r) => r[0].transcript).join(" "); input.value = said; autoGrow(); };
+      rec.onend = () => resolve(said.trim());
+      rec.onerror = () => {};
+      voice.stop = () => { try { rec.abort(); } catch { /* ignore */ } resolve(""); };
+      rec.start();
+    });
+  },
+  speak(text) {
+    const clean = String(text).replace(/https?:\/\/\S+/g, "").replace(/[*_#`>]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/₹/g, "rupees ").trim();
+    if (!clean) return Promise.resolve();
+    if (Native) return new Promise((resolve) => { nativeWait = { resolve }; Native.speak(clean, voiceLang()); });
+    if (!("speechSynthesis" in window)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const u = new SpeechSynthesisUtterance(clean);
+      u.lang = voiceLang();
+      const v = speechSynthesis.getVoices().find((x) => x.lang === u.lang) || speechSynthesis.getVoices().find((x) => x.lang.startsWith(u.lang.slice(0, 2)));
+      if (v) u.voice = v;
+      u.rate = 1.05;
+      u.onend = u.onerror = () => resolve();
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    });
+  },
+  stop() {},
+  hush() { if (Native) { Native.stopSpeaking(); Native.stopListening(); } else if ("speechSynthesis" in window) speechSynthesis.cancel(); voice.stop(); nativeWait?.resolve(""); nativeWait = null; },
+};
+
+const talk = { on: false, misses: 0 };
+const ENDS = new Set(["bas", "bus", "bye", "bye bye", "ok bye", "okay bye", "goodbye", "stop", "band karo", "bas karo", "thats all", "that's all", "thank you bye", "thanks bye", "chup"]);
+const YES = /\b(haan|ha|han|yes|ok|okay|theek|thik|kar do|karo|sure|allow|hamesha|always|chalega)\b/i;
+const ALWAYS = /\b(hamesha|always|har baar)\b/i;
+const talkBar = h("div", { class: "talk-bar", hidden: true },
+  h("i", { class: "dot", "aria-hidden": "true" }), h("span", { id: "talkState" }, "Listening…"),
+  h("button", { type: "button", class: "chip-btn", onclick: () => stopTalk() }, "Stop"));
+$("#composer").before(talkBar);
+const setTalk = (state) => { $("#talkState").textContent = state; $("#micBtn").classList.toggle("live", state === "Listening…"); };
+
+function stopTalk(msg) {
+  talk.on = false; voice.hush();
+  talkBar.hidden = true; $("#micBtn").classList.remove("live");
+  if (msg) addRow("assistant", msg);
+}
+async function startTalk() {
+  if (!voice.ok) { input.placeholder = "Voice needs Chrome on Android. Type instead."; input.focus(); return; }
+  if (!profile) return openOnboard();
+  if (!$("#plans").hidden) showTab("chat");
+  talk.on = true; talk.misses = 0; talkBar.hidden = false;
+  setTalk("Speaking…");
+  await voice.speak(profile?.name ? `Haan ${profile.name}, bolo` : "Haan, bolo");
+  while (talk.on) {
+    setTalk("Listening…");
+    const said = await voice.listen();
+    input.value = ""; autoGrow();
+    if (!talk.on) break;
+    if (!said) { if (++talk.misses >= 2) { stopTalk("Main yahin hoon. Mic pe double-tap karke bulao."); break; } continue; }
+    talk.misses = 0;
+    if (ENDS.has(said.toLowerCase().replace(/[.!?,]/g, "").trim())) { setTalk("Speaking…"); await voice.speak("Okay, bye!"); stopTalk(); break; }
+    setTalk("Thinking…");
+    const r = await send(said, { voice: true });
+    if (!talk.on || !r) break;
+    setTalk("Speaking…");
+    await voice.speak(r.reply);
+    const consent = r.actions.find((a) => a.type === "consent");
+    if (consent && talk.on) await consentByVoice(consent);
+  }
+}
+// Same permission card, answered out loud.
+async function consentByVoice(a) {
+  const what = a.shares.map((x) => x.label.toLowerCase()).join(", ");
+  await voice.speak(`${a.agentName} se poochun? Sirf ${what} share hoga, aapka naam aur number nahi. Haan ya na?`);
+  setTalk("Listening…");
+  const ans = await voice.listen();
+  input.value = "";
+  if (!talk.on) return;
+  if (!YES.test(ans)) { setTalk("Speaking…"); await voice.speak("Theek hai, kuch share nahi kiya."); return; }
+  setTalk("Thinking…");
+  const result = await consentHandlers.get(a)?.(ALWAYS.test(ans));
+  setTalk("Speaking…");
+  const o = result?.options?.[0];
+  await voice.speak(o
+    ? `Sabse accha: ${o.out.airline}, ${o.price}, ${hhmm(o.out.dep)} baje. Saare options screen pe hain.`
+    : `${a.agentName} se abhi jawab nahi mila. Apps ke links screen pe hain.`);
+}
+
+// One tap = one message. Two quick taps = conversation.
+let micTimer = null;
 $("#micBtn").addEventListener("click", () => {
-  if (!SR) { input.placeholder = "Voice needs Chrome on Android. Type instead."; input.focus(); return; }
-  const rec = new SR();
-  rec.lang = { Hindi: "hi-IN", Telugu: "te-IN", Tamil: "ta-IN" }[profile?.language] || "en-IN";
-  rec.interimResults = true;
-  const btn = $("#micBtn"); btn.classList.add("live");
-  let said = "";
-  rec.onresult = (e) => { said = Array.from(e.results).map((r) => r[0].transcript).join(" "); input.value = said; autoGrow(); };
-  rec.onend = () => { btn.classList.remove("live"); if (said.trim()) send(said); };
-  rec.onerror = () => btn.classList.remove("live");
-  rec.start();
+  if (talk.on) { stopTalk(); return; }
+  if (micTimer) { clearTimeout(micTimer); micTimer = null; startTalk(); return; }
+  micTimer = setTimeout(async () => {
+    micTimer = null;
+    if (!voice.ok) { input.placeholder = "Voice needs Chrome on Android. Type instead."; input.focus(); return; }
+    $("#micBtn").classList.add("live");
+    const said = await voice.listen();
+    $("#micBtn").classList.remove("live");
+    if (said) send(said);
+  }, 280);
 });
 
 // ------------------------------------------------------------------ powers
@@ -458,9 +565,18 @@ function relTime(iso) {
 const MODE = { flight: ["plane", "Flight"], train: ["train", "Train"], bus: ["bus", "Bus"], hotel: ["bed", "Stay"] };
 const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
+// In the Android app, reminders ring as phone notifications (no web push inside the app).
+function nativeRemind(r) {
+  if (!window.SherrAndroid) return;
+  try {
+    window.SherrAndroid.cancelReminder(r.id);
+    if (!r.done && new Date(r.at) > new Date()) { window.SherrAndroid.remind(r.id, r.text, Date.parse(r.at)); r.native = true; }
+  } catch { /* older app */ }
+}
 function addReminder(text, at) {
   const r = { id: uid("r"), text, at, done: false };
   reminders.push(r);
+  nativeRemind(r);
   store.set("reminders", reminders);
   if (pushOn()) pushApi({ op: "remind", sub: pushState.sub, id: r.id, text: r.text, at: r.at })
     .then(() => { r.pushed = true; store.set("reminders", reminders); renderPlans(); }).catch(() => {});
@@ -473,10 +589,12 @@ function resyncSoon() { clearTimeout(resyncTimer); resyncTimer = setTimeout(() =
 function updateReminder(r, patch) {
   Object.assign(r, patch);
   if (patch.at) r.done = false;
+  nativeRemind(r);
   store.set("reminders", reminders); renderPlans();
   if (r.pushed) resyncSoon();
 }
 function deleteReminder(r) {
+  try { window.SherrAndroid?.cancelReminder(r.id); } catch { /* ignore */ }
   reminders = reminders.filter((x) => x !== r);
   store.set("reminders", reminders); renderPlans();
   if (r.pushed) resyncSoon();
@@ -656,6 +774,7 @@ function sharedLine(r) {
     h("i", { class: "lock", "aria-hidden": "true" }),
     h("span", {}, `Shared with ${r.agentName}: ${r.shared.map((x) => x.label.toLowerCase()).join(", ")}. Not shared: ${r.withheld.join(", ")}.`));
 }
+const consentHandlers = new WeakMap();
 function consentCard(a) {
   const card = h("div", { class: "card consent" });
   const draw = () => {
@@ -683,12 +802,15 @@ function consentCard(a) {
         Object.assign(a, j.action);
         store.set("history", history.slice(-80));
         card.replaceWith(renderAction(a));
+        return a;
       } catch {
         btns.querySelectorAll("button").forEach((b) => { b.disabled = false; });
         once.textContent = "Allow once";
         msg.textContent = `Couldn't reach ${a.agentName} right now. Try again, or use the apps below.`;
+        return null;
       }
     };
+    consentHandlers.set(a, go);
     const once = h("button", { class: "btn go", type: "button", onclick: () => go(false) }, "Allow once");
     const btns = h("div", { class: "btns" }, once,
       h("button", { class: "btn soft", type: "button", onclick: () => go(true) }, `Always allow ${a.agentName}`),
@@ -850,6 +972,15 @@ async function disablePush() {
 
 function renderTexts() {
   const box = $("#textsYou"); if (!box) return;
+  if (window.SherrAndroid) {
+    const on = (() => { try { return window.SherrAndroid.voiceControlOn(); } catch { return false; } })();
+    box.replaceChildren(h("h4", {}, "On this phone"),
+      h("div", { class: "power" }, doodle("alarm"), h("div", { class: "txt" }, h("b", {}, "Reminders ring here"), h("small", {}, "As phone notifications, even when Sherr I is closed."))),
+      h("div", { class: "power" }, doodle("chat"), h("div", { class: "txt" }, h("b", {}, "Voice control"),
+        h("small", {}, on ? "On. Tap the Sherr bubble on any app; double-tap to talk." : "Scroll, tap and open apps by voice, from any screen.")),
+        h("button", { class: "btn soft sm", type: "button", onclick: () => window.SherrAndroid.openSetup() }, on ? "Settings" : "Turn on")));
+    return;
+  }
   const status = h("small", { class: "note" });
   const mkSwitch = (checked, label, onchange) => {
     const cb = h("input", { type: "checkbox", "aria-label": label }); cb.checked = checked;

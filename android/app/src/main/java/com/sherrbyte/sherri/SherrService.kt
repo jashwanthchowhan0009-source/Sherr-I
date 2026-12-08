@@ -60,7 +60,7 @@ class SherrService : AccessibilityService() {
     private fun micOk(): Boolean {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
         bubble.say("Allow the mic in Sherr I first")
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         return false
     }
 

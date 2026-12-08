@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Publish to GitHub Releases
         id: publish
@@ -50,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk SherrI.apk
+          cp android/app/build/outputs/apk/release/app-release.apk SherrI.apk
           gh release delete android-latest -y --cleanup-tag || true
           gh release create android-latest SherrI.apk \
             --title "Sherr I for Android (preview ${{ github.run_number }})" \
@@ -62,7 +62,7 @@ jobs:
         if: success()
         shell: bash
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk app/download/SherrI.apk
+          cp android/app/build/outputs/apk/release/app-release.apk app/download/SherrI.apk
           KB=$(( $(stat -c%s app/download/SherrI.apk) / 1024 ))
           echo "{ \"version\": \"0.1.${{ github.run_number }}\", \"build\": ${{ github.run_number }}, \"sizeKB\": $KB, \"date\": \"$(date -u +%F)\" }" > app/download/version.json
           git add app/download

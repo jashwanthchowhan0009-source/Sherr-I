@@ -16,6 +16,13 @@ class Store(context: Context) {
         get() = p.getString("language", "Hinglish").orEmpty()
         set(v) = p.edit().putString("language", v).apply()
 
+    /** Outside agents the person said "always" to, e.g. {"kiwi":"always"}. */
+    fun grants(): JSONObject = runCatching { JSONObject(p.getString("grants", "{}")) }.getOrDefault(JSONObject())
+
+    fun allowAlways(agent: String) {
+        p.edit().putString("grants", grants().put(agent, "always").toString()).apply()
+    }
+
     fun memory(): List<String> = list("memory")
 
     fun remember(fact: String) {

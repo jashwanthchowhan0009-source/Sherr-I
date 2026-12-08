@@ -1,154 +1,196 @@
 package com.sherrbyte.sherri
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.Gravity
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
-import android.text.Editable
-import android.text.TextWatcher
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import org.json.JSONObject
+import java.util.Locale
 
-/** Two switches and you're set: mic, and Sherr voice control. Plain black on white, like the app. */
-class MainActivity : Activity() {
-    private val ink = 0xFF0B0B0B.toInt()
-    private val ink2 = 0xFF5F5F5C.toInt()
-    private val soft = 0xFFF4F4F3.toInt()
-    private val white = 0xFFFFFFFF.toInt()
-    private val dp by lazy { resources.displayMetrics.density }
-    private lateinit var micBtn: Button
-    private lateinit var a11yBtn: Button
-    private lateinit var micNote: TextView
-    private lateinit var a11yNote: TextView
+/**
+ * The whole Sherr I app (chat, plans, permissions, memory) runs here,
+ * using the phone's own mic, voice and notifications.
+ */
+class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    companion object {
+        const val HOME = "https://sherr-i-app.vercel.app/"
+        private const val HOST = "sherr-i-app.vercel.app"
+    }
 
+    private lateinit var web: WebView
+    private var listener: Listener? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingListenLang: String? = null
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = white
+        val prefs = getSharedPreferences("sherr", MODE_PRIVATE)
+        if (!prefs.getBoolean("setupSeen", false)) {
+            startActivity(Intent(this, SetupActivity::class.java))
+        }
+        window.statusBarColor = 0xFFFFFFFF.toInt()
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
 
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(24), px(36), px(24), px(32))
-            setBackgroundColor(white)
+        tts = TextToSpeech(this, this)
+        web = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.setSupportMultipleWindows(false)
+            settings.userAgentString = settings.userAgentString + " SherrAndroid/1"
+            setBackgroundColor(0xFFFFFFFF.toInt())
+            addJavascriptInterface(Bridge(), "SherrAndroid")
+            webViewClient = object : WebViewClient() {
+                // Our pages stay inside; WhatsApp, calls, booking sites open in their own apps.
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val uri = request.url
+                    if ((uri.scheme == "https" || uri.scheme == "http") && uri.host == HOST) return false
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    return true
+                }
+            }
         }
-        col.addView(TextView(this).apply {
-            text = "Sherr"
-            typeface = Typeface.create("cursive", Typeface.BOLD)
-            textSize = 44f
-            setTextColor(ink)
-        })
-        col.addView(text("Talk to your phone. It does it.", 26f, ink, bold = true).apply { setPadding(0, px(6), 0, px(8)) })
-        col.addView(text("Tap the Sherr bubble on any screen and say what you want: open an app, scroll, tap a button, go back, pause a video.", 16f, ink2))
+        setContentView(web)
+        web.loadUrl(intent?.getStringExtra("path")?.let { HOME.trimEnd('/') + it } ?: HOME)
+        askNotificationPermission()
+    }
 
-        col.addView(gap(24))
-        col.addView(text("What should Sherr call you?", 13f, ink2, bold = true))
-        val store = Store(this)
-        col.addView(EditText(this).apply {
-            setText(store.name)
-            hint = "Your name"
-            textSize = 17f
-            setTextColor(ink)
-            setSingleLine()
-            setPadding(px(16), px(12), px(16), px(12))
-            background = GradientDrawable().apply { cornerRadius = px(14).toFloat(); setColor(soft) }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) }
-            addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(e: Editable?) { store.name = e?.toString().orEmpty() }
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            })
-        })
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Tapped a reminder: show the chat, where the reminder appears.
+        intent.getStringExtra("path")?.let { web.loadUrl(HOME.trimEnd('/') + it) }
+    }
 
-        col.addView(gap(24))
-        col.addView(text("1  Microphone", 13f, ink2, bold = true))
-        micNote = text("", 15f, ink)
-        col.addView(micNote)
-        micBtn = button("Allow mic") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) }
-        col.addView(micBtn)
-
-        col.addView(gap(20))
-        col.addView(text("2  Sherr voice control", 13f, ink2, bold = true))
-        a11yNote = text("", 15f, ink)
-        col.addView(a11yNote)
-        a11yBtn = button("Turn on") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        col.addView(a11yBtn)
-        col.addView(text("In the list, open \"Sherr voice control\" and switch it on.", 13f, ink2))
-
-        col.addView(gap(28))
-        col.addView(card("Two ways to talk",
-            "Tap once: one command, like “scroll down”.\nDouble-tap: a real conversation. Sherr answers out loud and keeps listening. Say “bas” or tap once to stop."))
-        col.addView(gap(16))
-        col.addView(card("Try saying",
-            "“Open YouTube”\n“Search arijit songs on YouTube”\n“Pehla video kholo”\n“Pause”  ·  “Chalao”  ·  “Next”\n“Scroll down”  ·  “Back”\n“Awaaz badhao”\n“Click Subscribe”"))
-
-        col.addView(gap(16))
-        col.addView(card("Your privacy",
-            "Sherr reads the screen only when you speak a command, to find the right button. It never stores your screen, and it never pays, sends or deletes anything on its own."))
-
-        col.addView(gap(24))
-        col.addView(button("Open Sherr I chat", filled = false) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://sherr-i-app.vercel.app")))
-        })
-        col.addView(text("By SherrByte", 12f, ink2).apply { gravity = Gravity.CENTER; setPadding(0, px(24), 0, 0) })
-
-        setContentView(ScrollView(this).apply { setBackgroundColor(white); addView(col) })
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 
     override fun onResume() {
         super.onResume()
-        refresh()
+        js("window.renderTexts && renderTexts()")
+    }
+
+    override fun onDestroy() {
+        listener?.destroy()
+        tts?.shutdown()
+        web.destroy()
+        super.onDestroy()
+    }
+
+    override fun onInit(status: Int) {
+        if (status != TextToSpeech.SUCCESS) return
+        tts?.language = Locale("en", "IN")
+        tts?.setSpeechRate(1.05f)
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { js("sherrNative.spoken()") }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { js("sherrNative.spoken()") }
+        })
+        ttsReady = true
+    }
+
+    private fun js(code: String) = runOnUiThread { if (::web.isInitialized) web.evaluateJavascript(code, null) }
+    private fun jsString(s: String) = JSONObject.quote(s)
+
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        refresh()
-    }
-
-    private fun refresh() {
-        val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        micNote.text = if (mic) "✓ Allowed" else "So Sherr can hear you when you tap the bubble."
-        micBtn.visibility = if (mic) View.GONE else View.VISIBLE
-        val on = SherrService.running
-        a11yNote.text = if (on) "✓ On. Look for the Sherr bubble on the right." else "Lets Sherr scroll, tap and go back for you."
-        a11yBtn.text = if (on) "Settings" else "Turn on"
-    }
-
-    // ---- tiny UI kit
-    private fun px(v: Int) = (v * dp).toInt()
-    private fun gap(h: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, px(h)) }
-    private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(color); setLineSpacing(0f, 1.25f)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
-    }
-    private fun button(label: String, filled: Boolean = true, onClick: () -> Unit) = Button(this).apply {
-        text = label
-        isAllCaps = false
-        textSize = 16f
-        setTextColor(if (filled) white else ink)
-        background = GradientDrawable().apply {
-            cornerRadius = px(28).toFloat()
-            setColor(if (filled) ink else white)
-            if (!filled) setStroke(px(1), 0xFFE9E9E7.toInt())
+        if (requestCode == 8) {
+            val lang = pendingListenLang
+            pendingListenLang = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && lang != null) startListening(lang)
+            else js("sherrNative.failed('mic')")
         }
-        stateListAnimator = null
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(52)).apply { topMargin = px(10); bottomMargin = px(6) }
-        setOnClickListener { onClick() }
     }
-    private fun card(title: String, body: String) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(px(18), px(16), px(18), px(16))
-        background = GradientDrawable().apply { cornerRadius = px(18).toFloat(); setColor(soft) }
-        addView(text(title, 13f, ink2, bold = true))
-        addView(text(body, 15.5f, ink).apply { setPadding(0, px(6), 0, 0) })
+
+    private fun startListening(lang: String) {
+        val l = listener ?: Listener(
+            this,
+            onState = {},
+            onPartial = { js("sherrNative.partial(${jsString(it)})") },
+            onHeard = { js("sherrNative.heard(${jsString(it)})") },
+            onFail = { js("sherrNative.failed(${jsString(it)})") },
+        ).also { listener = it }
+        l.start(lang)
+    }
+
+    /** What the web app can ask the phone to do. */
+    inner class Bridge {
+        @JavascriptInterface
+        fun listen(lang: String) = runOnUiThread {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                pendingListenLang = lang
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 8)
+            } else {
+                startListening(lang)
+            }
+        }
+
+        @JavascriptInterface
+        fun stopListening() = runOnUiThread { listener?.stop() }
+
+        @JavascriptInterface
+        fun speak(text: String, lang: String) = runOnUiThread {
+            if (!ttsReady) { js("sherrNative.spoken()"); return@runOnUiThread }
+            val parts = lang.split("-")
+            tts?.language = if (parts.size == 2) Locale(parts[0], parts[1]) else Locale("en", "IN")
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sherr-${System.nanoTime()}")
+        }
+
+        @JavascriptInterface
+        fun stopSpeaking() = runOnUiThread { tts?.stop() }
+
+        @JavascriptInterface
+        fun remind(id: String, text: String, atMillis: Double) {
+            val am = getSystemService(AlarmManager::class.java)
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis.toLong(), Reminders.pending(this@MainActivity, id, text))
+        }
+
+        @JavascriptInterface
+        fun cancelReminder(id: String) {
+            getSystemService(AlarmManager::class.java).cancel(Reminders.pending(this@MainActivity, id, ""))
+        }
+
+        @JavascriptInterface
+        fun voiceControlOn(): Boolean = SherrService.running
+
+        @JavascriptInterface
+        fun openSetup() = runOnUiThread { startActivity(Intent(this@MainActivity, SetupActivity::class.java)) }
+
+        @JavascriptInterface
+        fun openAppSettings() = runOnUiThread {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+}
+
+/** Reminder alarms → a notification that opens Sherr I. */
+object Reminders {
+    fun pending(ctx: android.content.Context, id: String, text: String): PendingIntent {
+        val i = Intent(ctx, ReminderReceiver::class.java).setAction("sherr.remind.$id").putExtra("id", id).putExtra("text", text)
+        return PendingIntent.getBroadcast(ctx, id.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }
