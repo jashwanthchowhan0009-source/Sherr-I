@@ -8,6 +8,7 @@ import {
   OPENABLE, openLink, smsLink, trainLinks, whatsappLink,
 } from "./links.js";
 import { searchFlights } from "./flights.js";
+import { AGENT_INFO, WITHHELD, allowed, flightShares, receipt } from "./consent.js";
 
 const MAX_ROUNDS = 5;
 
@@ -163,12 +164,21 @@ export async function runTool(name, args, ctx) {
       if (!args.date) {
         return { result: { ok: true, live: false, note: "ask which date to get live prices" }, action: { ...base, options: [] } };
       }
+      const shares = flightShares(args);
+      // Talking to another company's agent needs their OK, unless they've said "always" for it.
+      if (!allowed(ctx.grants, "kiwi")) {
+        return {
+          result: { ok: true, live: false, waiting_for_permission: true, note: "A card asks them before Sherr shares the route, date and traveller count with Kiwi.com's agent. Say in one short line that you need their OK to check live prices, and that the apps are linked too. Don't invent flights." },
+          action: { type: "consent", agent: "kiwi", agentName: AGENT_INFO.kiwi.name, does: AGENT_INFO.kiwi.does, shares, withheld: WITHHELD,
+            call: { tool: "find_flights", args: { from: args.from, to: args.to, date: args.date, return_date: args.return_date || undefined, adults: args.adults || 1 } }, links },
+        };
+      }
       try {
         const { options } = await searchFlights({ from: args.from, to: args.to, date: args.date, returnDate: args.return_date, adults: args.adults }, { fetchImpl: ctx.fetchImpl });
         const brief = options.map((o) => ({ tag: o.tag, price: o.price, airline: o.out.airline, dep: o.out.dep, mins: o.out.mins, stops: o.out.stops, to: `${o.out.toCity} (${o.out.to})` }));
         return {
           result: { ok: true, live: true, source: "Kiwi.com", options: brief, note: brief.length ? "cards show every option; mention the best one or two in a line, don't list them all. If the destination city isn't the place they meant, say so and ask for the airport." : "no flights found; suggest another date" },
-          action: { ...base, source: "Kiwi.com", options },
+          action: { ...base, source: "Kiwi.com", options, receipt: receipt("kiwi", shares, `${options.length} options`) },
         };
       } catch (e) {
         return { result: { ok: true, live: false, note: "live prices unavailable right now; apps are linked" }, action: { ...base, options: [] } };
@@ -263,7 +273,8 @@ export async function respond(input, ctx = {}) {
   const messages = [{ role: "system", content: systemPrompt(input.profile || {}, memory, learn) + voice }, ...history];
   const tools = [...toolsFor(input.powers), ...(learn ? MEMORY_TOOLS : [])];
   const actions = [];
-  const tctx = { contacts: (input.contacts || []).slice(0, 200), gatewayToken: ctx.gatewayToken, fetchImpl: ctx.fetchImpl || fetch };
+  const tctx = { contacts: (input.contacts || []).slice(0, 200), gatewayToken: ctx.gatewayToken, fetchImpl: ctx.fetchImpl || fetch,
+    grants: input.agentGrants && typeof input.agentGrants === "object" ? input.agentGrants : {} };
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const out = await chat({ model: MODELS.brain, messages, tools, gatewayToken: ctx.gatewayToken, fetchImpl: tctx.fetchImpl });

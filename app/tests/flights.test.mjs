@@ -38,7 +38,7 @@ test("Kiwi agent is called over MCP with Indian rupees and dd/mm/yyyy", async ()
     const result = { structuredContent: { query: "x", itineraries: [it("a", 5200, 9000)] }, content: [] };
     return new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result })}\n\n`, { headers: { "content-type": "text/event-stream" } });
   };
-  const r = await runTool("find_flights", { from: "Hyderabad", to: "Delhi", date: "2026-12-10", adults: 2 }, { fetchImpl });
+  const r = await runTool("find_flights", { from: "Hyderabad", to: "Delhi", date: "2026-12-10", adults: 2 }, { fetchImpl, grants: { kiwi: "always" } });
   const call = sent.find((b) => b.method === "tools/call");
   assert.equal(call.params.name, "search-flight");
   assert.equal(call.params.arguments.departureDate, "10/12/2026");
@@ -50,7 +50,7 @@ test("Kiwi agent is called over MCP with Indian rupees and dd/mm/yyyy", async ()
 });
 
 test("if the agent fails, booking apps still show", async () => {
-  const r = await runTool("find_flights", { from: "Hyderabad", to: "Delhi", date: "2026-12-10" }, { fetchImpl: async () => { throw new Error("down"); } });
+  const r = await runTool("find_flights", { from: "Hyderabad", to: "Delhi", date: "2026-12-10" }, { fetchImpl: async () => { throw new Error("down"); }, grants: { kiwi: "always" } });
   assert.equal(r.action.options.length, 0);
   assert.ok(r.action.links.length >= 2);
 });

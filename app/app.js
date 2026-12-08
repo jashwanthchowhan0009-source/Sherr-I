@@ -59,6 +59,8 @@ const ALL = POWER_GROUPS.flatMap(([, list]) => list.map((p) => p[0]));
 let profile = store.get("profile", null);
 let powers = store.get("powers", ALL);
 let contacts = store.get("contacts", []);
+let grants = store.get("grants", {});     // outside agents you've said "always" to, e.g. { kiwi: "always" }
+let receipts = store.get("receipts", []); // what Sherr shared with which agent, and when
 let memory = store.get("memory", []); // [{ id, text, at }] what Sherr I knows about you, on this phone
 let learn = store.get("learn", true);
 let history = store.get("history", []); // [{role, content, actions?}]
@@ -160,6 +162,8 @@ function renderAction(a) {
     }
     case "trip":
       return tripCard(a);
+    case "consent":
+      return consentCard(a);
     case "links":
       return h("div", { class: "card" },
         h("div", { class: "kicker" }, "Ready"),
@@ -262,6 +266,7 @@ function applyActions(actions) {
   for (const a of actions) {
     if (a.type === "save_contact") saveContact(a.name, a.phone);
     if (a.type === "memory") a.op === "forget" ? forget(a.text) : remember(a.text);
+    if (a.receipt) addReceipt(a.receipt);
     if (a.type === "reminder") addReminder(a.text, a.at);
   }
 }
@@ -288,6 +293,7 @@ async function send(text) {
         messages: history.slice(-20).map(({ role, content }) => ({ role, content })),
         profile, powers, contacts, learn,
         memory: memory.map((m) => m.text),
+        agentGrants: grants,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -534,7 +540,8 @@ function tripCard(a) {
     !live ? h("div", { class: "btns" }, saveBtn(a, null)) : null,
     h("div", { class: "app-chips" }, h("small", {}, live ? "Also check" : "Seats and prices on"),
       (a.links || []).map((l) => h("a", { class: "chip", href: l.url, target: "_blank", rel: "noopener" }, l.label))),
-    live ? h("span", { class: "note" }, "Prices can change. You book and pay on the site.") : null);
+    live ? h("span", { class: "note" }, "Prices can change. You book and pay on the site.") : null,
+    a.receipt ? sharedLine(a.receipt) : null);
 }
 
 // ---- the Plans view
@@ -634,6 +641,104 @@ function showTab(tab) {
   store.set("tab", tab);
 }
 document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+// ------------------------------------------------- talking to other agents
+// Before Sherr talks to another company's agent, you see exactly what goes out and say yes.
+// "2026-12-20, back 2026-12-24" → "Sun, 20 Dec, back Thu, 24 Dec"
+const nice = (v) => String(v).replace(/\d{4}-\d{2}-\d{2}/g, (d) => dayLabel(d));
+function addReceipt(r) {
+  receipts = [r, ...receipts].slice(0, 100);
+  store.set("receipts", receipts);
+  renderAgents();
+}
+function sharedLine(r) {
+  return h("div", { class: "receipt" },
+    h("i", { class: "lock", "aria-hidden": "true" }),
+    h("span", {}, `Shared with ${r.agentName}: ${r.shared.map((x) => x.label.toLowerCase()).join(", ")}. Not shared: ${r.withheld.join(", ")}.`));
+}
+function consentCard(a) {
+  const card = h("div", { class: "card consent" });
+  const draw = () => {
+    if (a.declined) {
+      card.replaceChildren(
+        h("div", { class: "kicker" }, "Nothing shared"),
+        h("h3", {}, `Okay, I didn't contact ${a.agentName}.`),
+        h("div", { class: "app-chips" }, h("small", {}, "Check yourself on"),
+          (a.links || []).map((l) => h("a", { class: "chip", href: l.url, target: "_blank", rel: "noopener" }, l.label))));
+      return;
+    }
+    const msg = h("span", { class: "note" });
+    const go = async (always) => {
+      btns.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      once.textContent = `Asking ${a.agentName}…`;
+      if (always) { grants = { ...grants, [a.agent]: "always" }; store.set("grants", grants); renderAgents(); }
+      try {
+        const r = await fetch("/api/agent", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ agent: a.agent, tool: a.call.tool, args: a.call.args }) });
+        const j = await r.json();
+        if (!r.ok || !j.action) throw new Error(j.error || "failed");
+        if (j.action.receipt) addReceipt(j.action.receipt);
+        // This card becomes the answer, in the chat and in history.
+        for (const k of Object.keys(a)) delete a[k];
+        Object.assign(a, j.action);
+        store.set("history", history.slice(-80));
+        card.replaceWith(renderAction(a));
+      } catch {
+        btns.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+        once.textContent = "Allow once";
+        msg.textContent = `Couldn't reach ${a.agentName} right now. Try again, or use the apps below.`;
+      }
+    };
+    const once = h("button", { class: "btn go", type: "button", onclick: () => go(false) }, "Allow once");
+    const btns = h("div", { class: "btns" }, once,
+      h("button", { class: "btn soft", type: "button", onclick: () => go(true) }, `Always allow ${a.agentName}`),
+      h("button", { class: "btn soft", type: "button", onclick: () => { a.declined = true; store.set("history", history.slice(-80)); draw(); } }, "No"));
+    card.replaceChildren(
+      h("div", { class: "kicker ask" }, "Needs your OK"),
+      h("h3", {}, `Ask ${a.agentName}'s agent for ${a.does}?`),
+      h("div", { class: "share-box" },
+        h("small", {}, "Sherr will share only"),
+        a.shares.map((x) => h("div", { class: "share-row" }, h("span", {}, x.label), h("b", {}, nice(x.value))))),
+      h("small", { class: "withheld" }, `Won't share: ${a.withheld.join(", ")}.`),
+      btns, msg,
+      a.links?.length ? h("div", { class: "app-chips" }, h("small", {}, "Or check yourself"),
+        a.links.map((l) => h("a", { class: "chip", href: l.url, target: "_blank", rel: "noopener" }, l.label))) : null);
+  };
+  draw();
+  return card;
+}
+
+// Powers → Agents: who Sherr may talk to, and a record of every share.
+const AGENTS = [
+  { id: "kiwi", name: "Kiwi.com", does: "Live flight prices", live: true },
+  { id: "swiggy", name: "Swiggy", does: "Food and groceries", live: false },
+  { id: "zomato", name: "Zomato", does: "Food ordering", live: false },
+  { id: "makemytrip", name: "MakeMyTrip", does: "Flights, hotels, trains", live: false },
+];
+function renderAgents() {
+  const box = $("#agentsBox"); if (!box) return;
+  const rows = AGENTS.map((ag) => {
+    if (!ag.live) return h("div", { class: "power off" }, h("div", { class: "txt" }, h("b", {}, ag.name), h("small", {}, `${ag.does} · coming soon`)));
+    const cb = h("input", { type: "checkbox", "aria-label": `Always allow ${ag.name}` });
+    cb.checked = grants[ag.id] === "always";
+    cb.addEventListener("change", () => {
+      grants = { ...grants }; if (cb.checked) grants[ag.id] = "always"; else delete grants[ag.id];
+      store.set("grants", grants); renderAgents();
+    });
+    const n = receipts.filter((r) => r.agent === ag.id).length;
+    return h("div", { class: "power" },
+      h("div", { class: "txt" }, h("b", {}, ag.name),
+        h("small", {}, `${ag.does} · ${cb.checked ? "allowed without asking" : "asks you every time"}${n ? ` · shared ${n}×` : ""}`)),
+      h("label", { class: "switch" }, cb, h("span")));
+  });
+  const log = receipts.length ? h("details", { class: "receipts" },
+    h("summary", {}, `What Sherr shared · ${receipts.length}`),
+    receipts.slice(0, 20).map((r) => h("div", { class: "receipt-row" },
+      h("small", {}, `${new Date(r.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · ${r.agentName}`),
+      h("span", {}, r.shared.map((x) => `${x.label}: ${nice(x.value)}`).join(" · "))))) : null;
+  box.replaceChildren(h("h4", {}, "Agents Sherr talks to"),
+    h("small", { class: "note" }, "Sherr asks before sharing anything, and only shares what the task needs."), ...rows, ...(log ? [log] : []));
+}
 
 // ------------------------------------------------------------- About you
 // Everything Sherr I knows about you, in one place you can read, fix and wipe.
@@ -828,6 +933,7 @@ function offerPush() {
 renderPowers();
 renderTexts();
 renderAbout();
+renderAgents();
 renderPlans();
 for (const m of history) addRow(m.role, m.content, m.actions || []);
 greet();

@@ -276,3 +276,22 @@ button{cursor:pointer}
 @media (max-width:440px){.top{gap:8px}.top .brand .logo{width:30px;height:30px}.text-btn{font-size:14px}}
 .ticket-route.cities b{font-size:clamp(17px,5vw,22px);overflow-wrap:anywhere}
 .ticket-route.cities .arrow{margin-bottom:2px}
+
+/* Agents: permission card + receipts */
+.card.consent{gap:10px}
+.share-box{background:var(--soft);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:6px}
+.share-box>small{color:var(--ink-3);font-size:12px}
+.share-row{display:flex;justify-content:space-between;gap:12px;font-size:14px}
+.share-row span{color:var(--ink-2)}
+.share-row b{font-weight:600;text-align:right}
+.withheld{color:var(--ink-2);font-size:12.5px}
+.receipt{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--ink-3);border-top:1px dashed var(--line);padding-top:8px}
+.receipt .lock{flex:none;width:10px;height:10px;margin-top:3px;border:1.5px solid var(--ink-3);border-radius:2px;position:relative}
+.receipt .lock::before{content:"";position:absolute;left:1px;top:-5px;width:5px;height:4px;border:1.5px solid var(--ink-3);border-bottom:0;border-radius:4px 4px 0 0}
+.power.off{opacity:.55}
+.receipts{margin-top:8px}
+.receipts summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ink-2);padding:6px 0;list-style:none}
+.receipts summary::-webkit-details-marker{display:none}
+.receipt-row{display:flex;flex-direction:column;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.receipt-row small{color:var(--ink-3);font-size:12px}
+#agentsBox .note{display:block;margin:-2px 0 6px}
