@@ -186,6 +186,12 @@ class SherrService : AccessibilityService() {
             }
             app.contains("spotify") -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:$query")))
             app.contains("amazon") -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.amazon.in/s?k=$q")))
+            app.contains("blinkit") -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://blinkit.com/s/?q=$q")))
+            app.contains("zepto") -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.zeptonow.com/search?query=$q")))
+            app.contains("instamart") -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.swiggy.com/instamart/search?query=$q")))
+            app.contains("swiggy") -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.swiggy.com/search?query=$q")))
+            app.contains("bigbasket") -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.bigbasket.com/ps/?q=$q")))
+            app.contains("1mg") -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.1mg.com/search/all?name=$q")))
             app.contains("flipkart") -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.flipkart.com/search?q=$q")))
             else -> if (!launch(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query))) {
                 launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$q")))

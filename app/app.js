@@ -23,6 +23,14 @@ const D = {
   video: "M4 8.5h16v10H4z M4 8.5l2.2-4h3.4L7.4 8.5 M11 8.5l2.2-4h3.4l-2.2 4 M10.5 11.5v4l3.5-2z",
   alarm: "M12 20.5a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M12 10v3.6l2.4 1.4 M4.5 5.5l2.5-2 M19.5 5.5l-2.5-2",
   bag: "M5.5 8h13l-1 12h-11z M9 8V6.5a3 3 0 0 1 6 0V8",
+  cart: "M3 4.5h2.2l2.1 10.2h10.4l2-7.2H6.4 M9.5 19.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z M16.5 19.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+  food: "M4 12.5h16a8 8 0 0 1-16 0z M7 9.5c0-1.5 1-2 1-3.5 M11 9.5c0-1.5 1-2 1-3.5 M15 9.5c0-1.5 1-2 1-3.5",
+  car: "M5 16.5V12l1.8-4.6c.2-.5.7-.9 1.3-.9h7.8c.6 0 1.1.4 1.3.9L19 12v4.5 M5 12h14 M5 16.5h14 M7.5 19v-2.5 M16.5 19v-2.5 M8 14.2h.01 M16 14.2h.01",
+  bill: "M6.5 3.5h11v17l-2.2-1.5-2.1 1.5-2.2-1.5-2.2 1.5-2.3-1.5z M9 8.5h6 M9 12h6 M9 15.5h3.5",
+  pill: "M8.6 15.4l6.8-6.8a3.4 3.4 0 0 1 4.8 4.8l-6.8 6.8a3.4 3.4 0 0 1-4.8-4.8z M12 12l3.6 3.6",
+  doctor: "M7 4v5a4 4 0 0 0 8 0V4 M11 13v2.5a4 4 0 0 0 8 0v-1.5 M19 12.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z",
+  ticket: "M4 7.5h16v3a1.8 1.8 0 0 0 0 3.6v3H4v-3a1.8 1.8 0 0 0 0-3.6z M14 7.5v10",
+  list: "M9 6.5h11 M9 12h11 M9 17.5h11 M4 6.5l1 1 2-2 M4 12l1 1 2-2 M4 17.5l1 1 2-2",
 };
 const doodle = (k) => {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -65,7 +73,8 @@ let memory = store.get("memory", []); // [{ id, text, at }] what Sherr I knows a
 let learn = store.get("learn", true);
 let history = store.get("history", []); // [{role, content, actions?}]
 let reminders = store.get("reminders", []);
-let trips = store.get("trips", []); // saved trips: { id, mode, from, to, date, returnDate, adults, option, links, status }
+let trips = store.get("trips", []);
+let tasks = store.get("tasks", []); // everyday jobs and plans: { id, domain, title, steps[{id,title,done,links}], ... } // saved trips: { id, mode, from, to, date, returnDate, adults, option, links, status }
 let invite = store.get("invite", "");
 let inviteNeeded = false;
 let busy = false;
@@ -164,6 +173,8 @@ function renderAction(a) {
       return tripCard(a);
     case "consent":
       return consentCard(a);
+    case "task":
+      return taskCard(a);
     case "links":
       return h("div", { class: "card" },
         h("div", { class: "kicker" }, "Ready"),
@@ -268,6 +279,7 @@ function applyActions(actions) {
     if (a.type === "memory") a.op === "forget" ? forget(a.text) : remember(a.text);
     if (a.receipt) addReceipt(a.receipt);
     if (a.type === "reminder") addReminder(a.text, a.at);
+    if (a.type === "task") saveTask(a);
   }
 }
 
@@ -492,10 +504,12 @@ $("#obForm").addEventListener("submit", (e) => {
 
 // ------------------------------------------------------------------- start
 const EXAMPLES = [
+  ["cart", "Ghar ka saaman: doodh, ande, bread, tamatar"],
+  ["car", "Airport ke liye cab chahiye"],
+  ["bill", "Bijli ka bill bharna hai"],
+  ["list", "Amma ke birthday ki planning karo"],
   ["chat", "Papa ko WhatsApp: 8 baje tak ghar aa jaunga"],
   ["train", "Kal Anantapur se Hyderabad ki train"],
-  ["bed", "Goa mein 2 nights ke liye hotel, ₹3000 tak"],
-  ["spark", "Ask Claude: best laptop under ₹60k for coding?"],
   ["image", "Make an image of a white tiger in Hyderabad rain"],
   ["alarm", "Remind me to call Amma at 7 pm"],
 ];
@@ -503,7 +517,7 @@ function greet() {
   const tasks = $("#tasks");
   if (!tasks) return;
   const p = $("#welcome p");
-  if (profile?.name) p.textContent = `Namaste ${profile.name}. Tell it what you need, like you'd text a friend.`;
+  if (profile?.name) p.textContent = `Namaste ${profile.name}. Tell it what you need, like you'd text a friend. Or double-tap the mic and just talk.`;
   tasks.replaceChildren(...EXAMPLES.map(([icon, t]) => h("button", { class: "task", type: "button", onclick: () => send(t) }, doodle(icon), h("span", {}, t))));
 }
 
@@ -726,13 +740,14 @@ function renderPlans() {
     ...upcomingRems.map((r) => ({ t: new Date(r.at), day: localDay(new Date(r.at)), el: () => remRow(r) })),
     ...upcomingTrips.map((t) => ({ t: tripStart(t), day: t.date || "", el: () => ticket(t) })),
   ].sort((a, b) => a.t - b.t);
-  const count = items.length;
+  const openTasks = tasks.filter((t) => progress(t)[0] < progress(t)[1]);
+  const count = items.length + openTasks.length;
   $("#plansCount").textContent = count ? String(count) : "";
   const todayN = items.filter((i) => i.day === localDay(new Date())).length;
   const head = h("div", { class: "plans-head" },
     h("small", {}, new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })),
     h("h1", {}, count ? (todayN ? `${todayN} thing${todayN > 1 ? "s" : ""} today` : "All clear today") : "Nothing planned yet"),
-    h("p", { class: "muted" }, count ? `${upcomingRems.length} reminder${upcomingRems.length === 1 ? "" : "s"} · ${upcomingTrips.length} trip${upcomingTrips.length === 1 ? "" : "s"} coming up` : "Ask Sherr I and it lands here."));
+    h("p", { class: "muted" }, count ? [openTasks.length && `${openTasks.length} task${openTasks.length === 1 ? "" : "s"} in progress`, `${upcomingRems.length} reminder${upcomingRems.length === 1 ? "" : "s"}`, upcomingTrips.length && `${upcomingTrips.length} trip${upcomingTrips.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ") : "Ask Sherr I and it lands here."));
   const groups = [];
   let cur;
   for (const it of items) {
@@ -741,13 +756,16 @@ function renderPlans() {
   }
   const body = groups.map((g) => h("section", { class: "plan-day" }, h("h4", {}, g.day ? dayLabel(g.day) : "No date yet"), g.rows));
   const empty = !count ? h("div", { class: "plans-empty" },
-    ["Remind me to pay rent on the 5th at 10am", "Flights from Hyderabad to Goa next Friday", "Train from Anantapur to Bengaluru tomorrow"].map((q) =>
-      h("button", { class: "try", type: "button", onclick: () => { showTab("chat"); send(q); } }, doodle(q.startsWith("Remind") ? "alarm" : q.startsWith("Flights") ? "plane" : "train"), h("span", {}, q)))) : null;
+    [["cart", "Ghar ka saaman: doodh, ande, bread"], ["alarm", "Remind me to pay rent on the 5th at 10am"], ["list", "Plan a 3-day Goa trip"], ["car", "Cab to the railway station"]].map(([ic, q]) =>
+      h("button", { class: "try", type: "button", onclick: () => { showTab("chat"); send(q); } }, doodle(ic), h("span", {}, q)))) : null;
   const done = [...reminders.filter((r) => r.done || new Date(r.at) <= now - 60000)].sort((a, b) => new Date(b.at) - new Date(a.at));
   const past = trips.filter(tripOver);
   const history = done.length || past.length ? h("details", { class: "plan-done" },
     h("summary", {}, `Done · ${done.length + past.length}`), done.map(remRow), past.map(ticket)) : null;
-  box.replaceChildren(...[head, ...body, empty, history].filter(Boolean));
+  const doing = openTasks.length ? h("section", { class: "plan-day" }, h("h4", {}, "In progress"), openTasks.map(taskMini)) : null;
+  const doneTasks = tasks.filter((t) => progress(t)[0] === progress(t)[1]);
+  const finished = doneTasks.length ? h("details", { class: "plan-done" }, h("summary", {}, `Finished tasks · ${doneTasks.length}`), doneTasks.slice(0, 20).map(taskMini)) : null;
+  box.replaceChildren(...[head, doing, ...body, empty, history, finished].filter(Boolean));
 }
 
 // ---- tabs
@@ -759,6 +777,72 @@ function showTab(tab) {
   store.set("tab", tab);
 }
 document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+// ------------------------------------------------------------- life tasks
+// Every everyday job becomes a task: what's needed, the right apps, and a check-in later.
+function saveTask(a) {
+  if (tasks.some((t) => t.id === a.id)) return;
+  tasks = [structuredClone(a), ...tasks].slice(0, 100);
+  store.set("tasks", tasks);
+  if (a.followUp?.inMin) addReminder(a.followUp.text, new Date(Date.now() + a.followUp.inMin * 60000).toISOString());
+  for (const st of a.steps || []) if (st.when && new Date(st.when) > new Date()) addReminder(`${a.title}: ${st.title}`, st.when);
+  renderPlans();
+}
+const taskOf = (id) => tasks.find((t) => t.id === id);
+const progress = (t) => [(t.steps || []).filter((x) => x.done).length, (t.steps || []).length];
+function setStep(a, stepId, done) {
+  for (const t of [a, taskOf(a.id)].filter(Boolean)) { const st = t.steps.find((x) => x.id === stepId); if (st) st.done = done; }
+  store.set("tasks", tasks); store.set("history", history.slice(-80));
+  renderPlans();
+}
+function stepRow(a, st, onChange) {
+  const cb = h("input", { type: "checkbox", "aria-label": st.title });
+  cb.checked = !!st.done;
+  cb.addEventListener("change", () => { setStep(a, st.id, cb.checked); onChange?.(); });
+  const links = st.links || [];
+  return h("div", { class: "step" + (st.done ? " done" : "") },
+    h("label", { class: "tick" }, cb, h("span")),
+    h("div", { class: "step-body" },
+      h("span", {}, st.title, st.when ? h("small", {}, ` · ${dayLabel(localDay(new Date(st.when)))} ${clock(st.when)}`) : null),
+      links.length && !st.done ? h("div", { class: "app-chips" },
+        links.map((l, i) => h("a", { class: i === 0 ? "btn go sm" : "chip", href: l.url, target: "_blank", rel: "noopener" }, i === 0 ? `Open ${l.label}` : l.label))) : null));
+}
+function taskCard(a) {
+  const card = h("div", { class: "card task-card" });
+  const draw = () => {
+    const live = taskOf(a.id) || a;
+    const [d, n] = progress(live);
+    const copy = live.items?.length ? h("button", { class: "chip-btn", type: "button", onclick: async (e) => {
+      try { await navigator.clipboard.writeText(live.items.join("\n")); e.target.textContent = "Copied ✓"; } catch { e.target.textContent = "Couldn't copy"; }
+    } }, "Copy list") : null;
+    card.replaceChildren(...[
+      h("div", { class: "kicker" }, doodle(live.icon || "list"), live.label || "Task"),
+      h("h3", {}, live.title),
+      live.sub ? h("small", { class: "muted" }, live.sub) : null,
+      live.items?.length ? h("div", { class: "items" }, live.items.map((x) => h("span", {}, x)), copy) : null,
+      h("div", { class: "steps" }, live.steps.map((st) => stepRow(live, st, draw))),
+      h("div", { class: "task-foot" },
+        h("div", { class: "bar" }, h("i", { style: `width:${n ? Math.round((d / n) * 100) : 0}%` })),
+        h("small", {}, d === n ? "All done ✓" : `${d} of ${n} done · in Plans${live.followUp ? " · I'll check in later" : ""}`)),
+    ].filter(Boolean));
+  };
+  draw();
+  return card;
+}
+function taskMini(t) {
+  const [d, n] = progress(t);
+  const next = t.steps.find((x) => !x.done);
+  const link = next?.links?.[0];
+  return h("div", { class: "task-mini" },
+    h("div", { class: "tm-top" }, doodle(t.icon || "list"), h("b", {}, t.title), h("small", {}, `${d}/${n}`)),
+    h("div", { class: "bar" }, h("i", { style: `width:${n ? Math.round((d / n) * 100) : 0}%` })),
+    next ? h("small", { class: "muted" }, `Next: ${next.title}`) : null,
+    h("div", { class: "row-acts" },
+      link ? h("a", { href: link.url, target: "_blank", rel: "noopener" }, `Open ${link.label}`) : null,
+      next ? h("button", { type: "button", onclick: () => setStep(t, next.id, true) }, "Mark next done") : null,
+      h("button", { type: "button", onclick: () => { t.steps.forEach((x) => { x.done = true; }); store.set("tasks", tasks); renderPlans(); } }, "All done"),
+      h("button", { type: "button", class: "del", onclick: () => { tasks = tasks.filter((x) => x !== t); store.set("tasks", tasks); renderPlans(); } }, "Remove")));
+}
 
 // ------------------------------------------------- talking to other agents
 // Before Sherr talks to another company's agent, you see exactly what goes out and say yes.

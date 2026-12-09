@@ -40,10 +40,10 @@ object Intents {
         if (has(t, "stop listening", "cancel", "kuch nahi", "nothing", "never mind")) return Cmd("none")
 
         // search: "search lo-fi music on youtube", "youtube pe arijit songs chalao", "play despacito on youtube"
-        Regex("^(?:search|search for|find|dhundho|dhoondo|khojo)\\s+(.+?)(?:\\s+(?:on|in|pe|par)\\s+(youtube|google|spotify|instagram|amazon|flipkart))?$").find(t)?.let {
+        Regex("^(?:search|search for|find|dhundho|dhoondo|khojo)\\s+(.+?)(?:\\s+(?:on|in|pe|par)\\s+(youtube|google|spotify|instagram|amazon|flipkart|blinkit|zepto|swiggy|zomato|instamart|bigbasket|1mg))?$").find(t)?.let {
             return Cmd("search", query = clean(it.groupValues[1]), app = it.groupValues[2])
         }
-        Regex("^(youtube|google|spotify|amazon|flipkart)\\s+(?:pe|par|me|mein|on)\\s+(.+?)\\s+(?:search\\s*karo|search|dhundho|dhoondo|chalao|lagao|bajao|play\\s*karo)$").find(t)?.let {
+        Regex("^(youtube|google|spotify|amazon|flipkart|blinkit|zepto|swiggy|zomato|instamart|bigbasket|1mg)\\s+(?:pe|par|me|mein|on)\\s+(.+?)\\s+(?:search\\s*karo|search|dhundho|dhoondo|chalao|lagao|bajao|play\\s*karo|order\\s*karo|mangao|mangwao)$").find(t)?.let {
             return Cmd("search", query = clean(it.groupValues[2]), app = it.groupValues[1])
         }
         Regex("^(.+?)\\s+(?:search\\s*karo|search\\s*kar\\s*do|dhundho|dhoondo)$").find(t)?.let {
