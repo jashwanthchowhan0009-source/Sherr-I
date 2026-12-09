@@ -68,22 +68,3 @@ jobs:
           git add app/download
           git -c user.name="sherr-ci" -c user.email="ci@users.noreply.github.com" commit -qm "Android preview ${{ github.run_number }} on the download page" || exit 0
           for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
-
-      # Leaves a short build report on the ci-status branch so changes can be checked without the Actions UI.
-      - name: Report
-        if: always()
-        shell: bash
-        run: |
-          mkdir -p /tmp/report && cd /tmp/report
-          git init -q && git checkout -q -b ci-status
-          LOG="$GITHUB_WORKSPACE/android/build.log"
-          echo "run ${{ github.run_number }} | ${{ github.sha }} | ${{ job.status }}" > status.txt
-          echo "java=${{ steps.java.outcome }} sdk=${{ steps.sdk.outcome }} gradle=${{ steps.gradle.outcome }} build=${{ steps.build.outcome }} publish=${{ steps.publish.outcome }}" >> status.txt
-          if [ -f "$LOG" ]; then
-            grep -nE "^e: |error:|What went wrong|FAILURE|BUILD (SUCCESSFUL|FAILED)|Could not" -A4 "$LOG" | head -200 > android.txt || true
-            echo "----- tail -----" >> android.txt
-            tail -80 "$LOG" >> android.txt
-          fi
-          git add -A
-          git -c user.name="sherr-ci" -c user.email="ci@users.noreply.github.com" commit -qm "android build ${{ github.run_number }}: ${{ job.status }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-status
